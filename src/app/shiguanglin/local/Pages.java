@@ -1,0 +1,270 @@
+package app.shiguanglin.local;
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+abstract class Pages extends Kit {
+    abstract void redraw();
+    int page,period=1,offset;
+    static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("yyyy.MM.dd  HH:mm");
+    void garden(){
+        title("我的林地");
+        List<Entry> all=g.records.all();
+        int total=all.size(),n=Math.max(1,(total+14)/15),ok=0;
+        for(Entry e:all)if(e.ok)ok++;
+        page=Math.min(page,n-1);
+        Art.Field field=art.new Field(this,all,page);
+        field.setContentDescription("已种下 "+ok+" 棵树");
+        add(body,field,MATCH,(Math.min(width(),540)-42)*2/3);
+        gap(body,8);
+        LinearLayout row=box(false);
+        weight(row,txt("成活 "+ok+" 棵    枯萎 "+(total-ok)+" 棵",14,GREY,true),WRAP);
+        if(n>1){
+            add(row,iconBtn("left","上一片林地",GREEN,SOFT,()->{page=(page+n-1)%n;redraw();}),39,39);
+            add(row,center((page+1)+" / "+n,13,INK,false),62,WRAP);
+            add(row,iconBtn("right","下一片林地",GREEN,SOFT,()->{page=(page+1)%n;redraw();}),39,39);
+        }
+        add(body,row,MATCH,42);
+        section("种植记录");
+        LinearLayout list=card(6);
+        if(total==0){
+            gap(list,18);add(list,icon("sprout",GREEN),37,37);gap(list,12);
+            add(list,center("完成一次专注，种下第一棵树",15,GREY,false),MATCH,30);gap(list,18);
+        }
+        for(int i=page*15;i<Math.min(total,page*15+15);i++){
+            Entry e=all.get(i);
+            LinearLayout line=box(false);pad(line,9,12);
+            ImageView pic=new ImageView(this);pic.setImageBitmap(art.trees[e.ok?e.species:8]);add(line,pic,43,47);gap(line,12);
+            LinearLayout info=box(true);
+            add(info,txt(e.tag+"  ·  "+Grove.TREES[e.species],16,INK,true),MATCH,WRAP);gap(info,4);
+            add(info,txt(DATE.format(e.date()),12,GREY,false),MATCH,WRAP);
+            if(!e.note.isEmpty()){
+                TextView memo=txt(e.note,13,GREY,false);memo.setMaxLines(2);gap(info,5);add(info,memo,MATCH,WRAP);
+            }
+            weight(line,info,WRAP);gap(line,4);
+            add(line,txt(e.ok?duration(e.seconds):"未完成",14,e.ok?GREEN:RED,true),WRAP,WRAP);
+            tap(line,0,16,()->edit(e));add(list,line,MATCH,WRAP);
+        }
+    }
+    void edit(Entry e){
+        LinearLayout l=sheet(e.tag+"  ·  "+Grove.TREES[e.species]);
+        add(l,txt(DATE.format(e.date())+"   "+(e.ok?clock(e.seconds):"未完成"),14,GREY,false),MATCH,WRAP);
+        gap(l,17);add(l,txt(e.note.isEmpty()?"还没有笔记":e.note,16,INK,false),MATCH,WRAP);gap(l,22);
+        add(l,button("编辑笔记",true,()->input("专注笔记",e.note,"写下专注内容",500,note->{e.note=note;g.records.put(e);redraw();})),MATCH,48);
+        gap(l,8);TextView del=center("删除记录",15,RED,false);
+        tap(del,0,22,()->confirm("删除这次记录？","相应的树和统计也会移除。","删除",()->{g.records.delete(e.start);redraw();}));
+        add(l,del,MATCH,42);show(l);
+    }
+    void progress(LinearLayout host,String name,long seconds,long goal,int col){
+        LinearLayout line=box(false);
+        weight(line,txt(name,14,INK,true),WRAP);add(line,txt(duration(seconds),14,GREY,false),WRAP,WRAP);
+        add(host,line,MATCH,WRAP);gap(host,7);
+        LinearLayout bar=box(false);bar.setBackground(bg(LINE,6));bar.setWeightSum(1);
+        View fill=new View(this);fill.setBackground(bg(col,6));
+        LinearLayout.LayoutParams lp=size(0,9);lp.weight=Math.min(1f,seconds/(float)Math.max(goal,1));bar.addView(fill,lp);
+        add(host,bar,MATCH,9);
+    }
+    void stats(){
+        title("专注统计");
+        LocalDate today=LocalDate.now();
+        LocalDate from,to;
+        int slots;
+        String range;
+        if(period==0){from=today.minusDays(offset);to=from.plusDays(1);slots=12;range=from.toString();}
+        else if(period==1){
+            from=today.minusDays(today.getDayOfWeek().getValue()-1).minusWeeks(offset);
+            to=from.plusDays(7);slots=7;range=from.toString()+"  –  "+to.minusDays(1).toString().substring(5);
+        }else if(period==2){
+            from=today.withDayOfMonth(1).minusMonths(offset);to=from.plusMonths(1);slots=from.lengthOfMonth();
+            range=from.getYear()+" 年 "+from.getMonthValue()+" 月";
+        }else{
+            from=today.withDayOfYear(1).minusYears(offset);to=from.plusYears(1);slots=12;range=from.getYear()+" 年";
+        }
+        add(body,segments(new String[]{"日","周","月","年"},period,i->{period=i;offset=0;redraw();}),MATCH,44);
+        gap(body,8);
+        LinearLayout row=box(false);
+        add(row,iconBtn("left","前一期",GREEN,0,()->{offset++;redraw();}),42,42);
+        TextView title=center(range,15,INK,true);tap(title,0,20,()->{offset=0;redraw();});weight(row,title,42);
+        add(row,iconBtn("right","后一期",offset==0?0xffb9c5ba:GREEN,0,()->{if(offset>0){offset--;redraw();}}),42,42);
+        add(body,row,MATCH,42);gap(body,7);
+        long[] bars=new long[slots];long peak=1,sum=0,daily=0;int good=0,bad=0;
+        Set<LocalDate> days=new HashSet<>();
+        Map<String,Long> tags=new LinkedHashMap<>();
+        for(Entry e:g.records.all()){
+            LocalDateTime dt=e.date();LocalDate day=dt.toLocalDate();
+            if(e.ok){days.add(day);if(day.equals(today))daily+=e.seconds;}
+            if(day.isBefore(from)||!day.isBefore(to))continue;
+            if(!e.ok){bad++;continue;}
+            good++;sum+=e.seconds;
+            int index=period==0?dt.getHour()/2:period==1?day.getDayOfWeek().getValue()-1:
+                period==2?day.getDayOfMonth()-1:day.getMonthValue()-1;
+            bars[index]+=e.seconds;peak=Math.max(peak,bars[index]);
+            tags.put(e.tag,tags.getOrDefault(e.tag,0L)+e.seconds);
+        }
+        int streak=0;LocalDate date=days.contains(today)?today:today.minusDays(1);
+        while(days.contains(date)){streak++;date=date.minusDays(1);}
+        LinearLayout chart=card(17);
+        add(chart,txt(duration(sum),27,INK,true),MATCH,39);
+        add(chart,txt("完成 "+good+" 次     未完成 "+bad+" 次",14,GREY,false),MATCH,26);gap(chart,11);
+        LinearLayout columns=box(false);columns.setGravity(Gravity.BOTTOM);
+        for(int i=0;i<slots;i++){
+            LinearLayout col=box(true);col.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+            View bar=new View(this);bar.setBackground(bg(bars[i]==0?LINE:GREEN,5));
+            add(col,bar,slots>20?5:slots>7?12:19,bars[i]==0?3:Math.max(5,Math.round(bars[i]*89f/peak)));gap(col,5);
+            String label=period==0?String.valueOf(i*2):period==1?"一二三四五六日".substring(i,i+1):
+                period==2?"":String.valueOf(i+1);
+            add(col,center(label,11,GREY,false),MATCH,16);
+            String detail=(period==0?(i*2)+"–"+(i*2+2)+" 时":period==1?"周"+label:period==2?(i+1)+" 日":label+" 月")+"  "+duration(bars[i]);
+            tap(col,0,5,()->tell(detail));weight(columns,col,112);
+        }
+        add(chart,columns,MATCH,112);
+        if(period==2){
+            LinearLayout axis=box(false);
+            weight(axis,txt("1 日",11,GREY,false),16);
+            weight(axis,center("15 日",11,GREY,false),16);
+            TextView end=txt(slots+" 日",11,GREY,false);
+            end.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);weight(axis,end,16);
+            add(chart,axis,MATCH,16);
+        }
+        gap(body,13);
+        LinearLayout target=card(16);long goal=p.getInt("goal",120)*60L;
+        progress(target,"今日目标  "+goal/60+" 分钟",daily,goal,0xffd69e49);gap(target,10);
+        add(target,txt("已连续专注 "+streak+" 天",14,GREY,false),MATCH,22);
+        section("标签分布");
+        LinearLayout labels=card(16);
+        if(tags.isEmpty())add(labels,center("这段时间还没有完成的专注",14,GREY,false),MATCH,40);
+        List<String> names=new ArrayList<>(tags.keySet());names.sort((a,b)->Long.compare(tags.get(b),tags.get(a)));
+        int[] palette={GREEN,0xffd39949,0xff609989,0xffb4817d};
+        int index=0;
+        for(String tag:names){if(index>0)gap(labels,16);progress(labels,tag,tags.get(tag),sum,palette[index++%4]);}
+    }
+    void strictDialog(){
+        boolean was=p.getBoolean("strict",false);
+        LinearLayout l=sheet("严格模式");
+        add(l,txt("严格专注时不能暂停。可以锁屏，也可以使用白名单里的应用。切到其他应用满 10 秒，树苗会枯萎。",15,GREY,false),MATCH,WRAP);
+        gap(l,16);
+        LinearLayout apps=box(true);apps.setBackground(bg(WHITE,18));
+        item(apps,"应用白名单",was?"修改下次专注可用的应用":"选好应用，保存后开启严格模式",allowedCount(),()->pickApps(!was));
+        add(l,apps,MATCH,WRAP);gap(l,18);
+        add(l,button(was?"关闭严格模式":"开启严格模式",true,()->{
+            close();p.edit().putBoolean("strict",!was).apply();redraw();
+        }),MATCH,50);
+        show(l);
+    }
+    String allowedCount(){
+        int n=g.allowedApps().size();
+        return n==0?"未选择":n+" 个";
+    }
+    void pickApps(boolean activate){
+        close();startActivity(new Intent(this,AllowPicker.class).putExtra(AllowPicker.ACTIVATE,activate));
+    }
+    void startFocus(int mode){
+        if(p.getBoolean("strict",false) && !g.allowedApps().isEmpty() && !UsageGate.granted(this)){
+            LinearLayout l=sheet("白名单需要授权");
+            add(l,txt("时光林需要使用情况访问权限来识别前台应用。授权后请重新开始专注，也可以清空名单继续。",15,GREY,false),MATCH,WRAP);
+            gap(l,16);
+            add(l,button("前往系统授权",true,()->{close();AllowPicker.requestAccess(this);}),MATCH,49);
+            gap(l,9);add(l,button("编辑白名单",false,()->pickApps(false)),MATCH,49);show(l);
+            return;
+        }
+        g.begin(mode);
+    }
+    void launchAllowed(){
+        LinearLayout l=sheet("专注期间可用");
+        android.content.pm.PackageManager pm=getPackageManager();
+        for(String pkg:g.s.allowed){
+            Intent app=pm.getLaunchIntentForPackage(pkg);
+            if(app==null)continue;
+            try{
+                android.content.pm.ApplicationInfo info=pm.getApplicationInfo(pkg,0);
+                LinearLayout row=box(false);pad(row,12,8);
+                ImageView icon=new ImageView(this);icon.setImageDrawable(info.loadIcon(pm));
+                add(row,icon,36,36);gap(row,13);weight(row,txt(info.loadLabel(pm).toString(),16,INK,true),WRAP);
+                add(row,icon("right",GREEN),17,17);
+                tap(row,WHITE,16,()->{
+                    close();
+                    try{startActivity(app);}catch(ActivityNotFoundException|SecurityException ex){tell("应用暂时无法打开");}
+                });
+                add(l,row,MATCH,WRAP);gap(l,6);
+            }catch(android.content.pm.PackageManager.NameNotFoundException removed){}
+        }
+        add(l,center("本次名单已固定，结束专注后可编辑",13,GREY,false),MATCH,40);show(l);
+    }
+    void sounds(){
+        LinearLayout l=sheet("专注环境音");
+        for(int i=0;i<Grove.SOUNDS.length;i++){
+            int k=i;
+            item(l,Grove.SOUNDS[i],"",p.getInt("sound",0)==i?"已选":"",()->{
+                close();p.edit().putInt("sound",k).apply();
+                if(g.s!=null)g.refreshService();
+                redraw();
+            });
+        }
+        gap(l,10);add(l,center("专注时播放，音量跟随媒体音量",13,GREY,false),MATCH,30);show(l);
+    }
+    void settings(){
+        title("设置");
+        LinearLayout options=card(4);
+        item(options,"每日目标","",p.getInt("goal",120)+" 分钟",()->number("每日专注目标（分钟）",p.getInt("goal",120),1,1440,n->{
+            p.edit().putInt("goal",n).apply();redraw();
+        }));
+        item(options,"休息时长","",p.getInt("break",5)+" 分钟",()->number("休息时长（分钟）",p.getInt("break",5),1,60,n->{
+            p.edit().putInt("break",n).apply();redraw();
+        }));
+        item(options,"严格模式","使用名单外应用满 10 秒则失败",p.getBoolean("strict",false)?"已开":"已关",this::strictDialog);
+        item(options,"应用白名单","仅在严格模式下生效",allowedCount(),()->pickApps(false));
+        item(options,"环境音","",Grove.SOUNDS[p.getInt("sound",0)],this::sounds);
+        item(options,"专注时屏幕常亮","",p.getBoolean("awake",false)?"已开":"已关",()->{
+            p.edit().putBoolean("awake",!p.getBoolean("awake",false)).apply();redraw();
+        });
+        boolean enabled=getSystemService(NotificationManager.class).areNotificationsEnabled();
+        item(options,"计时通知","显示后台进度和结束提醒",enabled?"已开":"已关",()->{
+            if(!enabled && Build.VERSION.SDK_INT>=33 && !p.getBoolean("asked",false)){
+                p.edit().putBoolean("asked",true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},3);
+            }else startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
+        });
+        if(!enabled)item(options,"结束振动","未启用通知时使用",p.getBoolean("haptic",true)?"已开":"已关",()->{
+            p.edit().putBoolean("haptic",!p.getBoolean("haptic",true)).apply();redraw();
+        });
+        section("本地数据");
+        LinearLayout backups=card(4);
+        item(backups,"导出记录","含笔记，请选择本机存储位置","",()->document(true));
+        item(backups,"导入记录","仅支持时光林备份，自动跳过重复项","",()->document(false));
+        gap(body,20);add(body,center("时光林  1.1    ·    数据仅保存在本机",13,GREY,false),MATCH,32);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
+        super.onRequestPermissionsResult(code,perms,grants);redraw();
+    }
+    void document(boolean save){
+        Intent i=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(save?"text/plain":"*/*");i.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+        if(save)i.putExtra(Intent.EXTRA_TITLE,"ShiguangLin-"+LocalDate.now()+".txt");
+        try{startActivityForResult(i,save?1:2);}catch(ActivityNotFoundException ex){tell("系统文件管理器不可用");}
+    }
+    @Override public void onActivityResult(int request,int status,Intent data){
+        super.onActivityResult(request,status,data);
+        if(status!=RESULT_OK||data==null||data.getData()==null)return;
+        new Thread(()->{
+            try{
+                if(request==1){
+                    try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
+                        g.records.exportTo(out);
+                    }
+                    runOnUiThread(()->tell("记录已导出"));
+                }else{
+                    try(InputStream in=getContentResolver().openInputStream(data.getData())){
+                        int count=g.records.merge(in);
+                        runOnUiThread(()->{tell("已导入 "+count+" 条记录");redraw();});
+                    }
+                }
+            }catch(Exception ex){runOnUiThread(()->tell(request==1?"导出失败，请检查存储位置":"导入失败，请检查备份文件"));}
+        },"LocalBackup").start();
+    }
+}

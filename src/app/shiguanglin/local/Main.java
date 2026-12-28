@@ -1,0 +1,250 @@
+package app.shiguanglin.local;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import java.time.*;
+import java.util.*;
+import org.json.JSONArray;
+
+public final class Main extends Pages {
+    Art.Dial dial;
+    TextView timer;
+    int minutes,tab;
+    boolean up,visible;
+    long lastDay;
+    @Override public void onCreate(Bundle saved){
+        super.onCreate(saved);
+        initRoot(false);
+        if(g.art==null)g.art=new Art(this);art=g.art;
+        minutes=p.getInt("minutes",25);up=p.getBoolean("up",false);
+        if(saved!=null){tab=saved.getInt("tab");period=saved.getInt("period");offset=saved.getInt("offset");}
+    }
+    @Override public void onSaveInstanceState(Bundle b){
+        b.putInt("tab",tab);b.putInt("period",period);b.putInt("offset",offset);super.onSaveInstanceState(b);
+    }
+    @Override protected void onStart(){
+        super.onStart();visible=true;
+        g.foreground(true);g.listener=this::refresh;refresh();g.handler.post(tick);
+    }
+    @Override protected void onStop(){
+        visible=false;g.handler.removeCallbacks(tick);g.listener=null;
+        if(!isChangingConfigurations())g.foreground(false);
+        super.onStop();
+    }
+    @Override protected void onDestroy(){close();super.onDestroy();}
+    @Override public void onBackPressed(){
+        if(g.s!=null){
+            if(g.s.strict)giveUp();else moveTaskToBack(true);
+        }else if(tab!=0){tab=0;refresh();}else super.onBackPressed();
+    }
+    final Runnable tick=new Runnable(){
+        public void run(){
+            if(!visible)return;
+            if(!g.check() && g.s!=null)updateTime();
+            if(g.s==null && lastDay!=LocalDate.now().toEpochDay())refresh();
+            g.handler.postDelayed(this,g.s!=null?250:1500);
+        }
+    };
+    void refresh(){
+        if(!visible || isFinishing())return;
+        boolean running=g.s!=null;
+        lastDay=LocalDate.now().toEpochDay();
+        root.removeAllViews();
+        if(running && p.getBoolean("awake",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
+        body=box(true);pad(body,21,0);
+        scroll.addView(body,new FrameLayout.LayoutParams(MATCH,WRAP));
+        LinearLayout.LayoutParams lp=size(width()>540?540:MATCH,0);lp.weight=1;root.addView(scroll,lp);
+        if(running || tab==0)focus();else if(tab==1)garden();else if(tab==2)stats();else settings();
+        if(!running){
+            if(tab>0)gap(body,24);
+            LinearLayout nav=box(false);nav.setBackgroundColor(WHITE);pad(nav,8,5);
+            String[] names={"专注","林地","统计","设置"},keys={"clock","trees","stats","settings"};
+            for(int i=0;i<4;i++){
+                int k=i,col=tab==i?GREEN:GREY;
+                LinearLayout l=box(true);l.setGravity(Gravity.CENTER);
+                add(l,icon(keys[i],col),23,23);gap(l,4);
+                add(l,center(names[i],12,col,tab==i),MATCH,17);
+                tap(l,0,20,()->{tab=k;refresh();});weight(nav,l,54);
+            }
+            add(root,nav,MATCH,WRAP);
+            if(!p.getString("result","").isEmpty())result();
+        }
+    }
+    @Override void redraw(){refresh();}
+    void result(){
+        String msg=p.getString("result","");
+        boolean won=p.getBoolean("won",false),rested=p.getBoolean("rested",false);
+        p.edit().remove("result").apply();
+        LinearLayout l=sheet(msg);
+        if(!rested){
+            ImageView pic=new ImageView(this);pic.setImageBitmap(art.trees[won?p.getInt("type",0):8]);
+            add(l,pic,145,152);gap(l,12);
+            String d=duration(p.getInt("last",0));
+            add(l,center(won?"本次专注 "+d:"本次未完成，未计入专注时长",16,GREY,false),MATCH,WRAP);gap(l,15);
+        }
+        if(won){
+            add(l,button("休息 "+p.getInt("break",5)+" 分钟",true,()->{close();g.begin(Session.BREAK);}),MATCH,50);
+            gap(l,9);
+        }
+        add(l,button(won?"查看林地":rested?"继续专注":"重新准备",!won,()->{close();tab=won?1:0;page=0;refresh();}),MATCH,48);show(l);
+    }
+    void stretch(){
+        LinearLayout.LayoutParams lp=size(1,3);lp.weight=1;body.addView(new Space(this),lp);
+    }
+    void focus(){
+        Session s=g.s;
+        boolean running=s!=null,rest=running && s.mode==Session.BREAK;
+        boolean strict=running?s.strict:p.getBoolean("strict",false);
+        int avail=getResources().getConfiguration().screenHeightDp;
+        boolean compact=avail<670;
+        body.setGravity(Gravity.CENTER_HORIZONTAL|Gravity.CENTER_VERTICAL);
+        LinearLayout head=box(false);gap(body,compact?3:6);
+        if(!running){add(head,icon("sprout",GREEN),26,26);gap(head,8);}
+        weight(head,txt(running?(rest?"休息中":s.paused?"已暂停":s.strict?"严格专注":"专注中"):"时光林",23,INK,true),WRAP);
+        if(!running){
+            long today=0;
+            for(Entry e:g.records.all())if(e.ok && e.date().toLocalDate().equals(LocalDate.now()))today+=e.seconds;
+            TextView summary=center("今日 "+duration(today),13,GREEN,true);pad(summary,13,0);
+            tap(summary,SOFT,20,()->{tab=2;offset=0;redraw();});add(head,summary,WRAP,34);gap(head,7);
+        }
+        if(!rest)add(head,iconBtn(p.getInt("sound",0)==0?"mute":"sound","环境音",GREEN,WHITE,this::sounds),42,42);
+        add(body,head,MATCH,compact?44:52);
+        stretch();
+        if(!running){
+            add(body,segments(new String[]{"倒计时","正计时"},up?1:0,k->{up=k==1;p.edit().putBoolean("up",up).apply();refresh();}),206,44);
+        }else{
+            TextView tag=center(rest?"放松一下":s.tag+"  ·  "+Grove.TREES[s.species],15,GREEN,true);
+            tag.setBackground(bg(SOFT,22));pad(tag,20,0);add(body,tag,WRAP,40);
+        }
+        stretch();
+        dial=art.new Dial(this);
+        dial.minutes=minutes;dial.editable=!running&&!up;dial.active=running;dial.rest=rest;
+        dial.stage=3;dial.type=running?s.species:p.getInt("species",0);
+        dial.update=()->change(dial.minutes);
+        if(!running){dial.setOnClickListener(v->chooseTree());dial.setContentDescription("选择树种，拖动外环调整专注时长");}
+        int reserve=running?375:(compact?422:458)+(up?22:0)+(strict?40:0);
+        int dimension=Math.min(Math.min(width()-37,346),Math.max(135,avail-reserve));
+        add(body,dial,MATCH,dimension);
+        LinearLayout time=box(false);time.setGravity(Gravity.CENTER);
+        int textSize=running?54:compact?42:49;
+        timer=center("",textSize,INK,true);timer.setLetterSpacing(.012f);
+        timer.setMaxLines(1);
+        timer.setAutoSizeTextTypeUniformWithConfiguration(24,textSize,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        if(!running&&!up)add(time,iconBtn("minus","减少五分钟",GREEN,SOFT,()->change(minutes==5?1:minutes-5)),42,42);
+        if(!running&&!up)tap(timer,0,20,()->number("专注时长（分钟）",minutes,1,180,this::change));
+        add(time,timer,running||up?MATCH:Math.min(192,width()-138),compact?60:78);
+        if(!running&&!up)add(time,iconBtn("add","增加五分钟",GREEN,SOFT,()->change(minutes==1?5:minutes+5)),42,42);
+        add(body,time,MATCH,WRAP);
+        updateTime();
+        if(!running){
+            if(up)add(body,center("满 1 分钟即可种下一棵树",13,GREY,false),MATCH,22);
+            gap(body,5);
+            LinearLayout chips=box(false);chips.setGravity(Gravity.CENTER);
+            add(chips,chip("#  "+g.tag(),this::chooseTag),WRAP,42);gap(chips,10);
+            add(chips,chip(Grove.TREES[dial.type],this::chooseTree),WRAP,42);
+            add(body,chips,MATCH,WRAP);
+            if(strict){
+                TextView chosen=center("应用白名单  ·  "+allowedCount()+"   ›",14,GREEN,true);
+                pad(chosen,12,0);tap(chosen,0,18,()->pickApps(false));add(body,chosen,WRAP,40);
+            }
+            stretch();
+            LinearLayout row=box(false);
+            add(row,iconBtn("shield","严格模式",strict?WHITE:GREEN,strict?GREEN:SOFT,this::strictDialog),54,54);
+            gap(row,12);
+            LinearLayout start=box(false);start.setGravity(Gravity.CENTER);
+            add(start,icon("sprout",WHITE),23,23);gap(start,10);
+            add(start,center(strict?"开始严格专注":"开始专注",18,WHITE,true),WRAP,WRAP);
+            tap(start,GREEN,30,()->startFocus(up?Session.UP:Session.DOWN));weight(row,start,56);
+            add(body,row,MATCH,56);
+            gap(body,compact?9:15);
+        }else{
+            if(!rest){
+                TextView memo=center(s.note.isEmpty()?"＋  写下专注笔记":s.note,15,GREEN,false);
+                memo.setSingleLine(true);memo.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                pad(memo,14,0);tap(memo,WHITE,22,()->input("专注笔记",s.note,"记录这段时间做了什么",500,v->{
+                    if(s==g.s){s.note=v;g.persist();refresh();}
+                }));add(body,memo,WRAP,44);
+            }
+            stretch();
+            if(s.strict && !s.allowed.isEmpty()){
+                TextView allowed=center("打开白名单应用  ·  "+s.allowed.size()+" 个   ›",15,GREEN,true);
+                tap(allowed,SOFT,25,this::launchAllowed);
+                add(body,allowed,MATCH,46);gap(body,6);
+                add(body,center("使用名单外应用满 10 秒会枯萎",13,GREY,false),MATCH,32);
+            }else if(s.strict)add(body,center("离开满 10 秒会枯萎，锁屏不受影响",13,GREY,false),MATCH,40);
+            LinearLayout buttons=box(false);
+            if(!s.strict){weight(buttons,button(s.paused?"继续":"暂停",true,g::toggle),54);gap(buttons,12);}
+            weight(buttons,button(rest?"结束休息":s.mode==Session.UP?"结束专注":"放弃",false,this::giveUp),54);
+            add(body,buttons,MATCH,54);gap(body,28);
+        }
+    }
+    void updateTime(){
+        Session s=g.s;
+        if(s==null){
+            timer.setText(clock(up?0:minutes*60));return;
+        }
+        long now=Grove.now();
+        boolean countUp=s.mode==Session.UP;
+        String display=clock(countUp?s.elapsed(now)/1000:(s.left(now)+999)/1000);
+        if(!display.contentEquals(timer.getText()))timer.setText(display);
+        float progress=Math.min(1f,s.elapsed(now)/(float)(countUp?60000:s.limit()));
+        dial.stage=progress<.13?0:progress<.40?1:progress<.75?2:3;
+        dial.fraction=progress;dial.invalidate();
+    }
+    void change(int m){
+        minutes=Math.max(1,Math.min(180,m));p.edit().putInt("minutes",minutes).apply();
+        dial.minutes=minutes;dial.invalidate();updateTime();
+    }
+    void giveUp(){
+        Session s=g.s;
+        if(s==null || g.check())return;
+        if(s.mode==Session.BREAK){g.finish(false,false);return;}
+        boolean ok=s.mode==Session.UP && s.elapsed(Grove.now())>=60000;
+        confirm(ok?"结束专注？":"要放弃这棵树吗？",ok?"已专注 "+duration(s.elapsed(Grove.now())/1000)+"，可以种树了。":
+            s.mode==Session.UP?"还不到 1 分钟，现在放弃会留下枯树。":"放弃会留下枯树，本次时长不会计入统计。",
+            ok?"种下":"放弃",()->{if(g.s==s&&!g.check())g.finish(ok,false);});
+    }
+    View chip(String title,Runnable click){
+        LinearLayout l=box(false);l.setGravity(Gravity.CENTER);pad(l,15,0);
+        TextView label=txt(title,15,INK,true);label.setSingleLine();label.setMaxWidth(dp(Math.max(64,width()-245)));
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);add(l,label,WRAP,WRAP);gap(l,7);
+        add(l,icon("down",GREY),15,15);tap(l,WHITE,24,click);return l;
+    }
+    void chooseTree(){
+        LinearLayout l=sheet("选择树种");
+        for(int i=0;i<8;i+=2){
+            LinearLayout row=box(false);
+            for(int j=i;j<i+2;j++){
+                int k=j;
+                LinearLayout cell=box(true);pad(cell,4,8);
+                ImageView t=new ImageView(this);t.setImageBitmap(art.trees[j]);add(cell,t,84,88);
+                gap(cell,6);add(cell,center(Grove.TREES[k],15,INK,true),MATCH,22);
+                tap(cell,p.getInt("species",0)==j?SOFT:WHITE,20,()->{p.edit().putInt("species",k).apply();close();refresh();});
+                if(i!=j)gap(row,9);weight(row,cell,WRAP);
+            }add(l,row,MATCH,WRAP);gap(l,9);
+        }show(l);
+    }
+    void chooseTag(){
+        List<String> tags=g.tags();LinearLayout l=sheet("选择标签");
+        for(String t:tags){
+            LinearLayout row=box(false);TextView name=txt(t,16,INK,true);pad(name,14,0);
+            tap(name,t.equals(g.tag())?SOFT:0,18,()->{p.edit().putString("tag",t).apply();close();refresh();});
+            weight(row,name,46);
+            if(tags.size()>1)add(row,iconBtn("minus","移除标签 "+t,GREY,0,()->confirm("移除「"+t+"」？","已有记录仍会保留这个标签。","移除",()->{
+                tags.remove(t);saveTags(tags,t.equals(g.tag())?tags.get(0):g.tag());chooseTag();
+            })),42,42);
+            add(l,row,MATCH,WRAP);
+        }
+        gap(l,10);add(l,button("＋  新建标签",true,()->input("新建标签","","最多 16 个字符",16,t->{
+            if(t.isEmpty())return;if(!tags.contains(t))tags.add(t);saveTags(tags,t);
+        })),MATCH,48);show(l);
+    }
+    void saveTags(List<String> tags,String selected){
+        p.edit().putString("tags",new JSONArray(tags).toString()).putString("tag",selected).apply();refresh();
+    }
+}

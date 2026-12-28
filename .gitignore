@@ -1,0 +1,8 @@
+.sdk/
+build/
+*.jks
+*.p12
+*.keystore
+*.pass
+dist/
+*.log
