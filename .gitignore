@@ -6,3 +6,11 @@ build/
 *.pass
 dist/
 *.log
+.env
+.env.*
+*.pem
+*.key
+local.properties
+*.apk
+*.idsig
+__pycache__/

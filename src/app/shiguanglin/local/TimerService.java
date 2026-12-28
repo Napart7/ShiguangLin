@@ -40,7 +40,9 @@ public final class TimerService extends Service {
         public void run(){
             if(g.s==null || g.s.paused || g.check()){stopSelf();return;}
             if(g.s.away!=notifiedAway)startForeground(1,progress(g.s));
-            g.handler.postDelayed(this,Math.min(1000,Math.max(10,g.s.deadline()-Grove.now())));
+            g.reminder.update(g.s);
+            int interval=g.s.supervise && g.s.watching && !g.s.locked?350:1000;
+            g.handler.postDelayed(this,Math.min(interval,Math.max(10,g.s.deadline()-Grove.now())));
         }
     };
     private Notification progress(Session s){
@@ -94,7 +96,7 @@ public final class TimerService extends Service {
         }catch(RuntimeException ex){sound(0);}
     }
     @Override public void onDestroy(){
-        g.handler.removeCallbacks(tick);sound(0);
+        g.handler.removeCallbacks(tick);g.reminder.hide();sound(0);
         stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
 }

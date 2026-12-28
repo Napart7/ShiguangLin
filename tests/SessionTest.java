@@ -62,6 +62,43 @@ public final class SessionTest {
         almostDone.observe(false,almostDone.due()-10000);
         if(almostDone.failed())throw new AssertionError();
     }
+    static void reminder(Session s,long now,boolean expected){
+        if(s.showReminder(now)!=expected)throw new AssertionError("Unexpected reminder at "+now);
+    }
+    static void testReminder(){
+        Session s=timer();
+        s.watching=true;s.away=1000;s.outsideApp=true;
+        reminder(s,1001,false);
+        s.strict=true;
+        reminder(s,1001,false);
+        s.supervise=true;
+        reminder(s,1001,true);
+        s.mode=Session.BREAK;reminder(s,1002,false);
+        s.mode=Session.DOWN;s.paused=true;reminder(s,1002,false);
+        s.paused=false;s.locked=true;reminder(s,1003,false);
+        s.locked=false;s.outsideApp=false;reminder(s,1004,false);
+        s.outsideApp=true;s.observe(true,2000);reminder(s,2001,false);
+        s.observe(false,3000);reminder(s,3001,false);
+        s.outsideApp=true;
+        reminder(s,12999,true);reminder(s,13000,false);
+        s.requestingReturn(13000);eq(s.deadline(),13000);
+        s.resetDeparture();s.observe(false,14000);s.outsideApp=true;
+        s.requestingReturn(23999);eq(s.deadline(),24999);
+        s.requestingReturn(24500);eq(s.deadline(),24999);
+        s.resetDeparture();s.observe(false,25000);s.outsideApp=true;
+        eq(s.deadline(),35000);
+        s.screen(true,25500);reminder(s,26000,false);
+        s.screen(false,27000);reminder(s,27001,false);
+        s.outsideApp=true;reminder(s,27002,true);
+        s.supervise=false;reminder(s,27003,false);
+        s.supervise=true;s.restore(50,s.start+30000,8);reminder(s,51,false);
+        Session end=timer();
+        end.watching=end.strict=end.supervise=end.outsideApp=true;
+        end.away=end.due()-9500;
+        end.requestingReturn(end.due()-100);
+        eq(end.deadline(),end.due());reminder(end,end.due(),false);
+        if(end.failed())throw new AssertionError("Focus end must take precedence");
+    }
     static void testReboot(){
         Session s=timer();
         s.restore(91000,s.start+1900000,7);
@@ -74,7 +111,7 @@ public final class SessionTest {
         eq(s.elapsed(800),320300);
     }
     public static void main(String[] args){
-        testPause();testAway();testAllowedApps();testReboot();
+        testPause();testAway();testAllowedApps();testReminder();testReboot();
         Session s=timer();
         s.mode=Session.UP;
         eq(s.limit(),86400000);

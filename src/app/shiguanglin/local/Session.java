@@ -10,34 +10,51 @@ final class Session {
     String note="",tag="";
     boolean strict,paused;
     Set<String> allowed=Collections.emptySet();
-    boolean watching,permitted,locked;
-    // Only a foreground classification is retained. No usage history or observed app IDs.
+    boolean watching,permitted,locked,supervise;
+    // A window requires a fresh foreground app observation, never just an elapsed timer.
+    boolean outsideApp;
+    private long returnBy=-1;
+    boolean showReminder(long now){
+        return strict && supervise && watching && outsideApp && !permitted && !locked &&
+            !paused && mode!=BREAK && away>=0 && now<deadline();
+    }
+    // Honor a timely button tap while Android brings Main to the front. One hand-off
+    // per departure, bounded to 1 s, cannot extend the actual focus duration.
+    void requestingReturn(long at){
+        if(showReminder(at) && returnBy<away)returnBy=at+1000;
+    }
+    void resetDeparture(){
+        away=-1;returnBy=-1;outsideApp=false;
+    }
+    // Only a foreground classification is persisted, never observed app identifiers.
     void observe(boolean exempt,long at){
         if(!watching || at>=deadline())return;
         permitted=exempt;
-        if(exempt)away=-1;
-        else if(away<0)away=at;
+        if(exempt)resetDeparture();
+        else if(away<0){away=at;returnBy=-1;}
     }
     void screen(boolean sleep,long at){
         if(!watching || locked==sleep || at>=deadline())return;
         locked=sleep;
-        away=sleep || permitted?-1:at;
+        resetDeparture();
+        if(!sleep && !permitted)away=at;
     }
     long limit(){return (mode==UP?1440:minutes)*60000L;}
     long elapsed(long now){return Math.max(0,base+(paused?0:now-mark));}
     long left(long now){return Math.max(0,limit()-elapsed(now));}
     long due(){return paused?Long.MAX_VALUE:mark+limit()-base;}
-    long deadline(){return away<0?due():Math.min(away+GRACE,due());}
-    boolean failed(){return away>=0 && away+GRACE<due();}
+    private long graceEnd(){return Math.max(away+GRACE,returnBy);}
+    long deadline(){return away<0?due():Math.min(graceEnd(),due());}
+    boolean failed(){return away>=0 && graceEnd()<due();}
     void resume(long now,long clock,int reboot){
-        mark=now;wall=clock;boot=reboot;paused=false;away=-1;
+        mark=now;wall=clock;boot=reboot;paused=false;resetDeparture();
     }
-    void pause(long now){base=elapsed(now);paused=true;away=-1;}
+    void pause(long now){base=elapsed(now);paused=true;resetDeparture();}
     void restore(long now,long clock,int reboot){
         if(boot!=reboot || mark>now){
             if(!paused)base+=Math.max(0,clock-wall);
-            wall=clock;mark=now;boot=reboot;away=-1;
-            watching=false;permitted=false;locked=false;
+            wall=clock;mark=now;boot=reboot;resetDeparture();
+            watching=false;permitted=false;locked=false;outsideApp=false;
         }
     }
     Entry record(long now,boolean ok){

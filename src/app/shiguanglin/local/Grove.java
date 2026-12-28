@@ -15,6 +15,7 @@ public final class Grove extends Application {
     Art art;
     Session s;
     final UsageGate gate=new UsageGate(this);
+    final FocusReminder reminder=new FocusReminder(this);
     int boot;
     Runnable listener;
     final Handler handler=new Handler(Looper.getMainLooper());
@@ -35,7 +36,8 @@ public final class Grove extends Application {
             s.note=prefs.getString("memo","");s.strict=prefs.getBoolean("deep",false);
             s.paused=prefs.getBoolean("paused",false);
             s.allowed=prefs.getStringSet("sessionApps",Collections.emptySet());
-            s.watching=s.strict && !s.allowed.isEmpty() && prefs.getBoolean("watching",false);
+            s.supervise=s.strict && prefs.getBoolean("sessionReminder",false);
+            s.watching=s.strict && (s.supervise || !s.allowed.isEmpty()) && prefs.getBoolean("watching",false);
             s.permitted=prefs.getBoolean("permitted",false);
             s.locked=prefs.getBoolean("locked",false);
             s.restore(now(),System.currentTimeMillis(),boot);
@@ -59,6 +61,7 @@ public final class Grove extends Application {
             .putInt("boot",s.boot).putInt("duration",s.minutes).putInt("mode",s.mode)
             .putInt("type",s.species).putString("label",s.tag).putString("memo",s.note)
             .putStringSet("sessionApps",s.allowed).putBoolean("watching",s.watching)
+            .putBoolean("sessionReminder",s.supervise)
             .putBoolean("permitted",s.permitted).putBoolean("locked",s.locked)
             .putBoolean("deep",s.strict).putBoolean("paused",s.paused).commit();
     }
@@ -71,6 +74,8 @@ public final class Grove extends Application {
         s.species=prefs.getInt("species",0);s.tag=tag();
         s.strict=mode!=Session.BREAK && prefs.getBoolean("strict",false);
         if(s.strict)s.allowed=new HashSet<>(allowedApps());
+        s.supervise=s.strict && prefs.getBoolean("supervise",false)
+            && UsageGate.granted(this) && Settings.canDrawOverlays(this);
         s.resume(now(),s.start,boot);
         prefs.edit().remove("result").apply();
         getSystemService(NotificationManager.class).cancel(2);
@@ -93,12 +98,13 @@ public final class Grove extends Application {
         }else stopService(i);
     }
     void foreground(boolean yes){
+        if(yes)reminder.hide();
         if(s==null || check())return;
         if(s.strict && !s.paused){
             if(!yes)gate.enter(s,now());
             else{
                 s.watching=false;s.permitted=false;s.locked=false;
-                s.away=-1;
+                gate.reset();s.resetDeparture();
             }
             persist();
         }
@@ -120,9 +126,10 @@ public final class Grove extends Application {
         if(s==null || s.paused)return false;
         if(s.watching){
             long away=s.away;
-            boolean locked=s.locked;
+            boolean locked=s.locked,supervised=s.supervise;
             gate.poll(s,now());
-            if(s.away!=away || s.locked!=locked){
+            if(supervised && !s.supervise)reminder.hide();
+            if(s.away!=away || s.locked!=locked || s.supervise!=supervised){
                 persist();schedule();
             }
         }
@@ -132,12 +139,14 @@ public final class Grove extends Application {
     }
     void finish(boolean ok,boolean automatic){
         if(s==null)return;
+        reminder.hide();
+        gate.reset();
         boolean rest=s.mode==Session.BREAK;
         Entry e=s.record(automatic?s.deadline():now(),ok);
         if(!rest)records.put(e);
         s=null;
         String message=rest?"休息结束":ok?"种下了一棵"+TREES[e.species]:"树苗枯萎了";
-        prefs.edit().putBoolean("active",false).remove("sessionApps").remove("watching")
+        prefs.edit().putBoolean("active",false).remove("sessionApps").remove("watching").remove("sessionReminder")
             .remove("permitted").remove("locked").putString("result",rest&&!automatic?"":message)
             .putBoolean("won",!rest&&ok).putBoolean("rested",rest)
             .putInt("last",e.seconds).putString("memo","").commit();

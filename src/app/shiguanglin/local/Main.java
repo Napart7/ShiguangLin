@@ -21,13 +21,21 @@ public final class Main extends Pages {
         if(g.art==null)g.art=new Art(this);art=g.art;
         minutes=p.getInt("minutes",25);up=p.getBoolean("up",false);
         if(saved!=null){tab=saved.getInt("tab");period=saved.getInt("period");offset=saved.getInt("offset");}
+        if(saved!=null)permissionReturn=saved.getInt("permissionReturn",-1);
     }
     @Override public void onSaveInstanceState(Bundle b){
+        b.putInt("permissionReturn",permissionReturn);
         b.putInt("tab",tab);b.putInt("period",period);b.putInt("offset",offset);super.onSaveInstanceState(b);
     }
     @Override protected void onStart(){
         super.onStart();visible=true;
         g.foreground(true);g.listener=this::refresh;refresh();g.handler.post(tick);
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(permissionReturn>=0 && g.s==null){
+            int mode=permissionReturn;permissionReturn=-1;supervision(mode);
+        }
     }
     @Override protected void onStop(){
         visible=false;g.handler.removeCallbacks(tick);g.listener=null;
@@ -171,12 +179,14 @@ public final class Main extends Pages {
                 }));add(body,memo,WRAP,44);
             }
             stretch();
+            boolean lost=s.strict && !s.supervise && p.getBoolean("supervise",false);
+            String missing="授权已失效，本次仅保留 10 秒倒计时";
             if(s.strict && !s.allowed.isEmpty()){
                 TextView allowed=center("打开白名单应用  ·  "+s.allowed.size()+" 个   ›",15,GREEN,true);
                 tap(allowed,SOFT,25,this::launchAllowed);
                 add(body,allowed,MATCH,46);gap(body,6);
-                add(body,center("使用名单外应用满 10 秒会枯萎",13,GREY,false),MATCH,32);
-            }else if(s.strict)add(body,center("离开满 10 秒会枯萎，锁屏不受影响",13,GREY,false),MATCH,40);
+                add(body,center(lost?missing:s.supervise?"监督已开启  ·  名单外停留满 10 秒会枯萎":"使用名单外应用满 10 秒会枯萎",13,GREY,false),MATCH,32);
+            }else if(s.strict)add(body,center(lost?missing:s.supervise?"监督已开启  ·  离开满 10 秒会枯萎":"离开满 10 秒会枯萎，锁屏不受影响",13,GREY,false),MATCH,40);
             LinearLayout buttons=box(false);
             if(!s.strict){weight(buttons,button(s.paused?"继续":"暂停",true,g::toggle),54);gap(buttons,12);}
             weight(buttons,button(rest?"结束休息":s.mode==Session.UP?"结束专注":"放弃",false,this::giveUp),54);

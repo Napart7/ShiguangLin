@@ -1,10 +1,26 @@
 param(
     [string]$Sdk = "$PSScriptRoot\.sdk",
-    [string]$Tools = "$Sdk\android-15",
-    [string]$Platform = "$Sdk\android-35\android.jar"
+    [string]$Tools,
+    [string]$Platform
 )
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
+if (!(Test-Path -LiteralPath $Sdk) -and !$PSBoundParameters.ContainsKey("Sdk")) {
+    $Sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }
+}
+if (!$Tools) {
+    $Tools = if (Test-Path -LiteralPath "$Sdk\android-15\aapt2.exe") { "$Sdk\android-15" } else { "$Sdk\build-tools\35.0.0" }
+}
+if (!$Platform) {
+    $Platform = if (Test-Path -LiteralPath "$Sdk\android-35\android.jar") { "$Sdk\android-35\android.jar" } else { "$Sdk\platforms\android-35\android.jar" }
+}
+if (!(Test-Path -LiteralPath "$env:JAVA_HOME\bin\javac.exe")) {throw 'Set JAVA_HOME to your JDK 17 or 21 installation.'}
+if (!(Test-Path -LiteralPath "$Tools\aapt2.exe")) {throw "Missing Android Build Tools at $Tools. Use -Sdk or -Tools."}
+if (!(Test-Path -LiteralPath $Platform)) {throw "Missing Android platform JAR at $Platform. Use -Sdk or -Platform."}
+# aapt2 on Windows can warn when stat() sees non-ASCII absolute paths.
+if ([IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $Platform).Path) -eq [IO.Path]::GetPathRoot($PSScriptRoot)) {
+    $Platform = Resolve-Path -LiteralPath $Platform -Relative
+}
 function Invoke-BuildTool([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program returned $LASTEXITCODE" }
