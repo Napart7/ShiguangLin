@@ -9,6 +9,7 @@ FRAMEWORKS={
     'UIKit': ('UIResponder UIWindow UIScreen UIViewController UIApplication UIActivityViewController','_UIApplicationMain'),
     'Foundation': ('NSString NSData NSBundle NSOperationQueue NSDictionary NSArray NSURL','_NSHomeDirectory _NSTemporaryDirectory ___CFConstantStringClassReference'),
     'WebKit': ('WKUserScript WKWebView WKWebViewConfiguration',''),
+    'AVFoundation': ('AVAudioSession',''),
     'UserNotifications': ('UNNotificationSound UNUserNotificationCenter UNMutableNotificationContent UNTimeIntervalNotificationTrigger UNNotificationRequest','')
 }
 def cross(directory,out):
@@ -50,15 +51,16 @@ def build(directory):
         icon.resize((60*scale,)*2,Image.Resampling.LANCZOS).save(app/f'Icon60@{scale}x.png')
     info=dict(CFBundleDevelopmentRegion='zh_CN',CFBundleDisplayName='时光林',CFBundleExecutable='ShiguangLin',
       CFBundleIdentifier='app.shiguanglin.ios',CFBundleName='ShiguangLin',CFBundlePackageType='APPL',
-      CFBundleInfoDictionaryVersion='6.0',CFBundleShortVersionString='1.7.0',CFBundleVersion='1',
+      CFBundleInfoDictionaryVersion='6.0',CFBundleShortVersionString='1.7.1',CFBundleVersion='2',
       CFBundleSupportedPlatforms=['iPhoneOS'],MinimumOSVersion='16.0',UIDeviceFamily=[1],
       UIRequiredDeviceCapabilities=['arm64'],LSRequiresIPhoneOS=True,UILaunchScreen={},
+      UIBackgroundModes=['audio','remote-notification'],
       UISupportedInterfaceOrientations=['UIInterfaceOrientation'+d for d in ('Portrait','LandscapeLeft','LandscapeRight')],
       UIUserInterfaceStyle='Light',CFBundleIconFiles=['Icon60'],
       CFBundleIcons={'CFBundlePrimaryIcon':{'CFBundleIconFiles':['Icon60']}})
     (app/'Info.plist').write_bytes(plistlib.dumps(info))
     (ROOT/'dist').mkdir(exist_ok=True)
-    package=ROOT/'dist/ShiguangLin-iPhone-1.7.0-Unsigned.ipa'
+    package=ROOT/'dist/ShiguangLin-iPhone-1.7.1-Unsigned.ipa'
     with ZipFile(package,'w',ZIP_DEFLATED) as archive:
         for f in sorted(app.rglob('*')):
             if f.is_file():

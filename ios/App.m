@@ -1,6 +1,7 @@
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <UserNotifications/UserNotifications.h>
 #else
 #import "PublicAPI.h"
@@ -20,6 +21,7 @@
     UIViewController *root = [UIViewController new];
     self.window.rootViewController = root;
     self.store = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Forest.json"];
+    [self configureAudioSession];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.allowsInlineMediaPlayback = YES;
     config.mediaTypesRequiringUserActionForPlayback = 0;
@@ -34,6 +36,15 @@
     [self.web loadFileURL:self.entry allowingReadAccessToURL:directory];
     [self.window makeKeyAndVisible];
     return YES;
+}
+
+- (void)configureAudioSession {
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    [session setCategory:AVAudioSessionCategoryPlayback
+                    mode:AVAudioSessionModeDefault
+                 options:AVAudioSessionCategoryOptionMixWithOthers
+                   error:NULL];
+    [session setActive:YES error:NULL];
 }
 
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action

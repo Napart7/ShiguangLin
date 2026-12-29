@@ -53,6 +53,12 @@ iOS 16 及以上可用 Sideloadly 或 AltStore Classic 个人签名安装。也�
 
 当前源码为 1.7。页面顶部的下载链接始终指向 GitHub 已发布的正式版。
 
+## iPhone 版
+
+[下载未签名 IPA](https://github.com/Napart7/ShiguangLin/releases/download/iphone-v1.7.1/ShiguangLin-iPhone-1.7.1-Unsigned.ipa) · [iPhone 安装说明](docs/IOS.md)
+
+iPhone 版是本地原生应用包，保留计时、20 种树、四季林地、统计、后台环境音、系统通知、导入导出和云端排行榜。IPA 需要使用你自己的 Apple 账号，通过 Sideloadly、AltStore、SideStore 或 Xcode 重新签名后安装。iOS 的严格专注使用系统“引导式访问”。Safari 网页版只是备用体验，原生 IPA 才提供系统通知和后台音频会话。
+
 ## 1.4.1 · 林地排列
 
 每片林地最多种 15 棵，按照下方种植记录的顺序从左到右、从上到下排列。每行居中，行与行之间尽量只差一棵。6 棵分成两行各 3 棵，种满时排成 3 行各 5 棵。增删记录后会自动重新排列，切换季节时位置保持不变。

@@ -19,6 +19,9 @@ enum {NSUTF8StringEncoding=4, WKUserScriptInjectionTimeAtDocumentStart=0,
 @protocol WKScriptMessageHandler @end
 @protocol WKNavigationDelegate @end
 @class NSError, NSString, NSURL;
+#define AVAudioSessionCategoryPlayback @"AVAudioSessionCategoryPlayback"
+#define AVAudioSessionModeDefault @"AVAudioSessionModeDefault"
+enum { AVAudioSessionCategoryOptionMixWithOthers = 1 << 0 };
 __attribute__((objc_root_class))
 @interface NSObject
 + (instancetype)alloc;
@@ -66,6 +69,11 @@ __attribute__((objc_root_class))
 + (instancetype)sharedApplication;
 @property BOOL idleTimerDisabled;
 - (void)openURL:(NSURL *)url options:(NSDictionary *)opts completionHandler:(void (^)(BOOL))handler;
+@end
+@interface AVAudioSession : NSObject
++ (instancetype)sharedInstance;
+- (BOOL)setCategory:(NSString *)category mode:(NSString *)mode options:(NSUInteger)options error:(NSError **)error;
+- (BOOL)setActive:(BOOL)active error:(NSError **)error;
 @end
 @interface UIScreen : NSObject
 + (instancetype)mainScreen;

@@ -153,7 +153,9 @@ function focus(){
   let control=s?'<div class="digits"></div>':up?digits:'<div class="chips">'+button('less','−','icon','aria-label="减少五分钟"')+digits+button('more','+','icon','aria-label="增加五分钟"')+'</div>';
   if(!s){
     control+='<div class="chips">'+button('tags','# '+escapeText(state.tag)+icon('down'),'chip')+button('trees',F.names[i]+icon('down'),'chip')+'</div>'+
-      button('start',icon('leaf')+'开始专注','primary start')+note('专注中不可暂停 · '+(up?'满 1 分钟即可种树':'倒计时结束后自动种树'));
+      button('start',icon('leaf')+'开始专注','primary start')+
+      button('guide','严格专注 · 引导式访问','sub')+
+      note('专注中不可暂停 · '+(up?'满 1 分钟即可种树':'倒计时结束后自动种树'));
   }else if(rest){
     control+=button('pause',s.paused?'继续休息':'暂停休息')+button('stop','结束休息','plain');
   }else{
