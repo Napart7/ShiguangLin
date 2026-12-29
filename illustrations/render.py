@@ -1,4 +1,4 @@
-"""Rebuild the twelve new trees, plus articulated layers for the three dream trees."""
+"""Rebuild the twelve new trees, articulated layers and seasonal backgrounds."""
 from pathlib import Path
 from PIL import Image
 import runpy
@@ -9,7 +9,7 @@ DRAWABLE = ROOT / "res/drawable-nodpi"
 
 def main():
     (WORK / "trees").mkdir(parents=True,exist_ok=True)
-    for module in ("spring","summer","alpine","tales","twilight"):
+    for module in ("spring","summer","alpine","tales","twilight","seasons"):
         runpy.run_path(str(Path(__file__).with_name(module+".py")),run_name="__main__")
     for i in range(1,13):
         with Image.open(WORK / "trees" / f"{i:02}.png") as tree:

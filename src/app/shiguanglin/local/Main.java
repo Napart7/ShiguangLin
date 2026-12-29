@@ -34,9 +34,16 @@ public final class Main extends Pages {
     }
     @Override protected void onResume(){
         super.onResume();
-        if(permissionReturn>=0 && g.s==null){
+        if(g.s!=null && g.s.watching)g.foreground(true);
+        if(g.s!=null && g.s.strict() && visible)refresh();
+        if(permissionReturn>=0){
             int mode=permissionReturn;permissionReturn=-1;supervision(mode);
         }
+    }
+    @Override protected void onPause(){
+        // Start looking for a new app before Android finishes its transition animation.
+        if(!isChangingConfigurations() && g.s!=null && g.s.strict())g.foreground(false);
+        super.onPause();
     }
     @Override protected void onStop(){
         visible=false;g.handler.removeCallbacks(tick);g.listener=null;
@@ -46,7 +53,7 @@ public final class Main extends Pages {
     @Override protected void onDestroy(){close();super.onDestroy();}
     @Override public void onBackPressed(){
         if(g.s!=null){
-            if(g.s.strict)giveUp();else moveTaskToBack(true);
+            if(g.s.strict())giveUp();else moveTaskToBack(true);
         }else if(tab!=0){tab=0;refresh();}else super.onBackPressed();
     }
     final Runnable tick=new Runnable(){
@@ -64,11 +71,22 @@ public final class Main extends Pages {
         root.removeAllViews();
         if(running && p.getBoolean("awake",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        boolean timerPage=running || tab==0;
+        int height=getResources().getConfiguration().screenHeightDp;
+        boolean split=timerPage && width()>=480 && width()>height && height<520;
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);
-        body=box(true);pad(body,21,0);
+        body=box(true);pad(body,split?10:21,0);
         scroll.addView(body,new FrameLayout.LayoutParams(MATCH,WRAP));
-        LinearLayout.LayoutParams lp=size(width()>540?540:MATCH,0);lp.weight=1;root.addView(scroll,lp);
-        if(running || tab==0)focus();else if(tab==1)garden();else if(tab==2)stats();else settings();
+        int cap=split?820:540;
+        LinearLayout.LayoutParams lp=size(width()>cap?cap:MATCH,0);lp.weight=1;
+        LinearLayout side=null;
+        if(split){
+            LinearLayout row=box(false);
+            root.addView(row,lp);
+            weight(row,scroll,MATCH);
+            side=box(true);pad(side,12,0);weight(row,side,MATCH);
+        }else root.addView(scroll,lp);
+        if(timerPage)focus(side);else if(tab==1)garden();else if(tab==2)stats();else settings();
         if(!running){
             if(tab>0)gap(body,24);
             LinearLayout nav=box(false);nav.setBackgroundColor(WHITE);pad(nav,8,5);
@@ -116,50 +134,62 @@ public final class Main extends Pages {
         gap(l,8);add(l,button("查看林地",false,()->{close();tab=1;page=0;refresh();}),MATCH,48);
         show(l);
     }
-    void stretch(){
-        LinearLayout.LayoutParams lp=size(1,3);lp.weight=1;body.addView(new Space(this),lp);
+    void stretch(LinearLayout column){
+        LinearLayout.LayoutParams lp=size(1,3);lp.weight=1;column.addView(new Space(this),lp);
     }
-    void focus(){
+    void focus(LinearLayout side){
         Session s=g.s;
         boolean running=s!=null,rest=running && s.mode==Session.BREAK;
-        boolean strict=running?s.strict:p.getBoolean("strict",false);
         int avail=getResources().getConfiguration().screenHeightDp;
-        boolean compact=avail<670;
+        boolean compact=avail<670,split=side!=null;
+        // In short landscape windows the dial and its options scroll separately
+        // from the timer. The strict action always stays inside the visible area.
+        LinearLayout controls=body;
+        if(split){
+            ScrollView pane=new ScrollView(this);pane.setFillViewport(true);
+            controls=box(true);controls.setGravity(Gravity.CENTER);
+            pane.addView(controls,new FrameLayout.LayoutParams(MATCH,WRAP));
+            LinearLayout.LayoutParams lp=size(MATCH,0);lp.weight=1;side.addView(pane,lp);
+            stretch(controls);
+        }
         body.setGravity(Gravity.CENTER_HORIZONTAL|Gravity.CENTER_VERTICAL);
         LinearLayout head=box(false);gap(body,compact?3:6);
-        if(!running){add(head,icon("sprout",GREEN),26,26);gap(head,8);}
-        weight(head,txt(running?(rest?"休息中":s.paused?"已暂停":s.strict?"严格专注":"专注中"):"时光林",23,INK,true),WRAP);
+        if(!running && !split){add(head,icon("sprout",GREEN),26,26);gap(head,8);}
+        weight(head,txt(running?(s.paused?"已暂停":rest?"休息中":"严格专注"):"时光林",split?19:23,INK,true),WRAP);
         if(!running){
             long today=0;
             for(Entry e:g.records.all())if(e.ok && e.date().toLocalDate().equals(LocalDate.now()))today+=e.seconds;
             TextView summary=center("今日 "+duration(today),13,GREEN,true);pad(summary,13,0);
+            if(split){summary.setSingleLine();summary.setMaxWidth(dp(104));pad(summary,6,0);
+                summary.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);}
             tap(summary,SOFT,20,()->{tab=2;offset=0;redraw();});add(head,summary,WRAP,34);gap(head,7);
         }
         if(!rest)add(head,iconBtn(p.getInt("sound",0)==0?"mute":"sound","环境音",GREEN,WHITE,this::sounds),42,42);
         add(body,head,MATCH,compact?44:52);
-        stretch();
+        stretch(body);
         if(!running){
-            add(body,segments(new String[]{"倒计时","正计时"},up?1:0,k->{up=k==1;p.edit().putBoolean("up",up).apply();refresh();}),206,44);
+            add(controls,segments(new String[]{"倒计时","正计时"},up?1:0,k->{up=k==1;p.edit().putBoolean("up",up).apply();refresh();}),206,44);
         }else{
             TextView tag=center(rest?"放松一下":s.tag+"  ·  "+Grove.TREES[s.species],15,GREEN,true);
+            if(split){tag.setSingleLine();tag.setEllipsize(android.text.TextUtils.TruncateAt.END);}
             tag.setBackground(bg(SOFT,22));pad(tag,20,0);add(body,tag,WRAP,40);
         }
-        stretch();
+        stretch(split && !running?controls:body);
         dial=art.new Dial(this);
         dial.minutes=minutes;dial.editable=!running&&!up;dial.active=running;dial.rest=rest;
         dial.type=running?s.species:p.getInt("species",0);
         dial.update=()->change(dial.minutes);
         if(!running){dial.setOnClickListener(v->chooseTree());dial.setContentDescription(up?"选择树种":"选择树种，拖动外环调整专注时长");}
-        int reserve=running?375:(compact?422:458)+(up?22:0)+(strict?40:0);
+        int reserve=split?(running?110:220):running?375:(compact?422:458)+(up?22:0)+40;
         int dimension=Math.min(Math.min(width()-37,346),Math.max(135,avail-reserve));
         add(body,dial,MATCH,dimension);
         // On window resize Android can report the old configuration for one layout pass.
         // Reserve space for controls using the measured viewport, excluding the bottom bar.
         Art.Dial face=dial;
-        int controls=running?(s.strict?321:247):(compact?285:320)+(up?22:0)+(strict?40:0);
+        int fixedHeight=split?(running?105:153):running?(rest?247:321):(compact?262:296)+(up?22:0);
         scroll.addOnLayoutChangeListener((v,left,top,right,bottom,oldL,oldT,oldR,oldB)->{
-            int h=Math.min(dp(346),Math.min(right-left-dp(42),bottom-top-dp(controls)));
-            int fit=Math.max(dp(126),h);
+            int h=Math.min(dp(346),Math.min(right-left-dp(split?20:42),bottom-top-dp(fixedHeight)));
+            int fit=Math.max(dp(split?94:compact && !running?106:126),h);
             if(face.getLayoutParams().height!=fit)face.post(()->{
                 if(!face.isAttachedToWindow())return;
                 ViewGroup.LayoutParams params=face.getLayoutParams();
@@ -174,52 +204,65 @@ public final class Main extends Pages {
         timer.setAutoSizeTextTypeUniformWithConfiguration(24,textSize,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         if(!running&&!up)add(time,iconBtn("minus","减少五分钟",GREEN,SOFT,()->change(minutes==5?1:minutes-5)),42,42);
         if(!running&&!up)tap(timer,0,20,()->number("专注时长（分钟）",minutes,1,180,this::change));
-        add(time,timer,running||up?MATCH:Math.min(192,width()-138),compact?60:78);
+        if(split)weight(time,timer,58);
+        else add(time,timer,running||up?MATCH:Math.min(192,width()-138),compact?60:78);
         if(!running&&!up)add(time,iconBtn("add","增加五分钟",GREEN,SOFT,()->change(minutes==1?5:minutes+5)),42,42);
-        add(body,time,MATCH,WRAP);
+        add(controls,time,MATCH,WRAP);
         updateTime();
         if(!running){
-            if(up)add(body,center("满 1 分钟即可种下一棵树",13,GREY,false),MATCH,22);
+            boolean hintBelow=up && split && avail<340;
+            if(up && !hintBelow)add(controls,center("满 1 分钟即可种下一棵树",13,GREY,false),MATCH,22);
+            if(split)stretch(controls);
             gap(body,5);
             LinearLayout chips=box(false);chips.setGravity(Gravity.CENTER);
-            add(chips,chip("#  "+g.tag(),this::chooseTag),WRAP,42);gap(chips,10);
-            add(chips,chip(Grove.TREES[dial.type],this::chooseTree),WRAP,42);
+            View tagChoice=chip("#  "+g.tag(),this::chooseTag,split),treeChoice=chip(Grove.TREES[dial.type],this::chooseTree,split);
+            if(split){weight(chips,tagChoice,42);gap(chips,6);weight(chips,treeChoice,42);}
+            else{add(chips,tagChoice,WRAP,42);gap(chips,10);add(chips,treeChoice,WRAP,42);}
             add(body,chips,MATCH,WRAP);
-            if(strict){
-                TextView chosen=center("应用白名单  ·  "+allowedCount()+"   ›",14,GREEN,true);
-                pad(chosen,12,0);tap(chosen,0,18,()->pickApps(false));add(body,chosen,WRAP,40);
-            }
-            stretch();
-            LinearLayout row=box(false);
-            add(row,iconBtn("shield","严格模式",strict?WHITE:GREEN,strict?GREEN:SOFT,this::strictDialog),54,54);
-            gap(row,12);
-            LinearLayout start=box(false);start.setGravity(Gravity.CENTER);
-            add(start,icon("sprout",WHITE),23,23);gap(start,10);
-            add(start,center(strict?"开始严格专注":"开始专注",18,WHITE,true),WRAP,WRAP);
-            tap(start,GREEN,30,()->startFocus(up?Session.UP:Session.DOWN));weight(row,start,56);
-            add(body,row,MATCH,56);
-            gap(body,compact?9:15);
+            TextView chosen=center("应用白名单  ·  "+allowedCount()+"   ›",14,GREEN,true);
+            pad(chosen,12,0);tap(chosen,0,18,this::pickApps);add(body,chosen,WRAP,44);
+            if(hintBelow)add(body,center("满 1 分钟即可种下一棵树",13,GREY,false),MATCH,22);
+            stretch(body);
+            // Keep the single action above the navigation bar, even in a short viewport.
+            LinearLayout dock=box(true);pad(dock,split?0:21,compact?7:12);
+            LinearLayout action=box(false);action.setGravity(Gravity.CENTER);
+            add(action,icon("shield",WHITE),26,26);gap(action,10);
+            TextView label=center("严格模式",20,WHITE,true);
+            label.setTypeface(Typeface.DEFAULT_BOLD);
+            add(action,label,WRAP,WRAP);
+            tap(action,GREEN,32,()->startFocus(up?Session.UP:Session.DOWN));
+            action.setContentDescription("严格模式，点击立即计时，专注期间不能暂停");
+            action.setElevation(dp(3));
+            add(dock,action,MATCH,compact?56:62);
+            gap(dock,7);
+            TextView rule=center(split?"不可暂停 · 名单外全屏拦截":"点击即计时 · 不可暂停 · 名单外应用全屏拦截",12,GREY,false);
+            rule.setMaxLines(2);
+            add(dock,rule,MATCH,WRAP);
+            add(split?side:root,dock,!split && width()>540?540:MATCH,WRAP);
         }else{
             if(!rest){
                 TextView memo=center(s.note.isEmpty()?"＋  写下专注笔记":s.note,15,GREEN,false);
                 memo.setSingleLine(true);memo.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 pad(memo,14,0);tap(memo,WHITE,22,()->input("专注笔记",s.note,"记录这段时间做了什么",500,v->{
                     if(s==g.s){s.note=v;g.persist();refresh();}
-                }));add(body,memo,WRAP,44);
+                }));add(controls,memo,WRAP,44);
             }
-            stretch();
-            boolean lost=s.strict && !s.supervise && p.getBoolean("supervise",false);
-            String missing="授权已失效，本次仅保留 10 秒倒计时";
-            if(s.strict && !s.allowed.isEmpty()){
-                TextView allowed=center("打开白名单应用  ·  "+s.allowed.size()+" 个   ›",15,GREEN,true);
-                tap(allowed,SOFT,25,this::launchAllowed);
-                add(body,allowed,MATCH,46);gap(body,6);
-                add(body,center(lost?missing:s.supervise?"监督已开启  ·  名单外停留满 10 秒会枯萎":"使用名单外应用满 10 秒会枯萎",13,GREY,false),MATCH,32);
-            }else if(s.strict)add(body,center(lost?missing:s.supervise?"监督已开启  ·  离开满 10 秒会枯萎":"离开满 10 秒会枯萎，锁屏不受影响",13,GREY,false),MATCH,40);
+            stretch(controls);
+            if(!rest){
+                if(!s.allowed.isEmpty()){
+                    TextView allowed=center("打开白名单应用  ·  "+s.allowed.size()+" 个   ›",15,GREEN,true);
+                    tap(allowed,SOFT,25,this::launchAllowed);
+                    add(controls,allowed,MATCH,46);gap(controls,6);
+                }
+                boolean ready=UsageGate.ready(this);
+                TextView status=center(ready?"白名单外应用全屏拦截 · 锁屏可继续":"拦截权限已失效，点此重新授权",13,ready?GREY:RED,false);
+                if(!ready)tap(status,0,18,()->supervision(0));
+                add(controls,status,MATCH,40);
+            }
             LinearLayout buttons=box(false);
-            if(!s.strict){weight(buttons,button(s.paused?"继续":"暂停",true,g::toggle),54);gap(buttons,12);}
+            if(rest || s.paused){weight(buttons,button(s.paused?(rest?"继续":"继续严格专注"):"暂停",true,()->{if(rest)g.toggle();else startFocus(s.mode);}),54);gap(buttons,12);}
             weight(buttons,button(rest?"结束休息":s.mode==Session.UP?"结束专注":"放弃",false,this::giveUp),54);
-            add(body,buttons,MATCH,54);gap(body,28);
+            add(controls,buttons,MATCH,54);gap(controls,split?10:28);
         }
     }
     void updateTime(){
@@ -247,10 +290,16 @@ public final class Main extends Pages {
             s.mode==Session.UP?"还不到 1 分钟，现在放弃会留下枯树。":"放弃会留下枯树，本次时长不会计入统计。",
             ok?"种下":"放弃",()->{if(g.s==s&&!g.check())g.finish(ok,false);});
     }
-    View chip(String title,Runnable click){
-        LinearLayout l=box(false);l.setGravity(Gravity.CENTER);pad(l,15,0);
-        TextView label=txt(title,15,INK,true);label.setSingleLine();label.setMaxWidth(dp(Math.max(62,Math.min(155,(width()-154)/2))));
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END);add(l,label,WRAP,WRAP);gap(l,7);
+    View chip(String title,Runnable click,boolean split){
+        LinearLayout l=box(false);l.setGravity(Gravity.CENTER);pad(l,split?9:15,0);
+        TextView label=center(title,15,INK,true);label.setSingleLine();
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if(split)weight(l,label,WRAP);
+        else{
+            label.setMaxWidth(dp(Math.max(62,Math.min(155,(width()-154)/2))));
+            add(l,label,WRAP,WRAP);
+        }
+        gap(l,7);
         add(l,icon("down",GREY),15,15);tap(l,WHITE,24,click);return l;
     }
     void chooseTree(){

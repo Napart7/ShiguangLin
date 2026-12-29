@@ -21,11 +21,11 @@ final class Art {
         R.drawable.tree18,R.drawable.tree19,R.drawable.tree20,R.drawable.tree21,
         R.drawable.tree8,R.drawable.tree9
     };
-    // Inverse planting order. Rows further from the viewer are drawn first.
-    private static final int[] SLOTS={13,9,5,1,6,10,3,0,4,11,7,2,8,12,14};
     private final Grove app;
     private final PowerManager power;
-    private final Bitmap valley,meadow;
+    private final Bitmap valley;
+    private final LruCache<Season,Bitmap> meadows=new LruCache<>(2);
+    private final SeasonMotion weather=new SeasonMotion();
     private Bitmap night,dusk;
     private final LruCache<Integer,Bitmap> large=new LruCache<>(4);
     private final Bitmap[] small=new Bitmap[IDS.length];
@@ -39,7 +39,22 @@ final class Art {
         app=(Grove)context.getApplicationContext();
         power=app.getSystemService(PowerManager.class);
         valley=BitmapFactory.decodeResource(app.getResources(),R.drawable.valley);
-        meadow=BitmapFactory.decodeResource(app.getResources(),R.drawable.meadow);
+    }
+    private Bitmap meadow(Season season){
+        Bitmap image=meadows.get(season);
+        if(image==null){
+            int resource;
+            switch(season){
+                case SPRING:resource=R.drawable.grove_spring;break;
+                case SUMMER:resource=R.drawable.grove_summer;break;
+                case AUTUMN:resource=R.drawable.grove_autumn;break;
+                default:resource=R.drawable.grove_winter;
+            }
+            image=BitmapFactory.decodeResource(app.getResources(),resource);
+            image.prepareToDraw();
+            meadows.put(season,image);
+        }
+        return image;
     }
     private Bitmap background(int id){
         if(id==17){
@@ -249,70 +264,85 @@ final class Art {
     }
 
     final class Field extends Scene {
-        private final Entry[] slots=new Entry[15];
-        private final RectF[] frames=new RectF[15];
+        private final Entry[] slots;
+        private final RectF[] frames;
         private final Path clip=new Path();
         private final RectF bounds=new RectF();
-        private boolean growing;
+        private static final int FADE_MS=480;
+        private Season season,previous;
+        private Bitmap landscape,prior;
+        private long changedAt;
         private int pressed=-1;
         private float downX,downY;
         private final int slop;
         Consumer<Entry> onTree;
-        Field(Context c,List<Entry> entries,int page){
+        Field(Context c,List<Entry> entries,Season initial){
             super(c);
-            for(int i=0;i<slots.length;i++){
-                int j=page*15+SLOTS[i];
-                if(j<entries.size()){
-                    slots[i]=entries.get(j);
-                    frames[i]=new RectF();
-                    growing|=slots[i].ok;
-                }
-            }
+            season=initial;
+            landscape=meadow(initial);
+            slots=entries.toArray(new Entry[0]);
+            frames=new RectF[slots.length];
+            for(int i=0;i<slots.length;i++)frames[i]=new RectF();
             slop=ViewConfiguration.get(c).getScaledTouchSlop();
         }
-        @Override boolean live(){return growing;}
+        void setSeason(Season next){
+            if(next==season)return;
+            long now=SystemClock.uptimeMillis();
+            long elapsed=now-changedAt;
+            boolean reversing=next==previous && elapsed<FADE_MS;
+            Bitmap target=reversing?prior:meadow(next);
+            // Reverse in place, or start a new fade from the more visible of the two scenes.
+            if(reversing || prior==null || elapsed>=FADE_MS/2){
+                previous=season;
+                prior=landscape;
+            }
+            changedAt=reversing?now-(FADE_MS-elapsed):now;
+            landscape=target;
+            season=next;
+            invalidate();
+        }
+        private void atmosphere(Canvas c,float time,boolean near,float amount){
+            c.save();
+            c.scale(getWidth()/1260f,getHeight()/840f);
+            if(previous!=null)weather.draw(c,previous,time,near,1-amount);
+            weather.draw(c,season,time,near,amount);
+            c.restore();
+        }
         @Override int delay(){return 42;}
         @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
             bounds.set(0,0,w,h);
             clip.rewind();clip.addRoundRect(bounds,w*.065f,w*.065f,Path.Direction.CW);
-            for(int i=0;i<slots.length;i++){
-                if(slots[i]==null)continue;
-                int row=i/5,col=i%5;
-                float x=(.112f+col*.191f+(row%2)*.019f)*w;
-                float y=(.510f+row*.202f+(col%2)*.035f)*h;
-                float size=w*(.151f+.014f*row+Math.min(.029f,slots[i].seconds/90000f));
+            GroveLayout.arrange(slots.length,w,h,(i,x,y,size)->{
                 frames[i].set(x-size*.5f,y-size*990/960,x+size*.5f,y+size*60/960);
-            }
+            });
         }
         @Override void paintScene(Canvas c,float time,boolean moving){
             c.save();c.clipPath(clip);
-            c.drawBitmap(meadow,null,bounds,brush);
+            float amount=prior==null || !moving?1:TreeMotion.smooth((SystemClock.uptimeMillis()-changedAt)/(float)FADE_MS);
+            if(amount<1){
+                c.drawBitmap(prior,null,bounds,brush);
+                brush.setAlpha(Math.round(255*amount));
+            }else{
+                previous=null;
+                prior=null;
+            }
+            c.drawBitmap(landscape,null,bounds,brush);
+            brush.setAlpha(255);
+            if(moving)atmosphere(c,time,false,amount);
             for(int i=0;i<slots.length;i++){
                 Entry e=slots[i];
-                if(e==null)continue;
                 RectF box=frames[i];
                 float x=box.centerX(),size=box.width(),y=box.bottom-size*60/960;
                 shade(c,x,y,size);
                 tree(c,e.ok?e.species:WITHERED,x,y,size,time+i*.463f,moving && e.ok,true);
             }
+            if(moving)atmosphere(c,time,true,amount);
             c.restore();
         }
         private int treeAt(float x,float y){
-            int candidate=-1;
-            float best=Float.MAX_VALUE;
-            // Prefer opaque pixels of the frontmost tree, then allow a forgiving tap near the stem.
-            for(int i=slots.length-1;i>=0;i--){
-                RectF r=frames[i];
-                if(r==null || !r.contains(x,y))continue;
-                float u=(x-r.left)/r.width(),v=(y-r.top)/r.height();
-                Bitmap image=thumbnail(slots[i].ok?slots[i].species:WITHERED);
-                int px=Math.min(image.getWidth()-1,(int)(u*image.getWidth()));
-                int py=Math.min(image.getHeight()-1,(int)(v*image.getHeight()));
-                if(Color.alpha(image.getPixel(px,py))>70)return i;
-                float distance=Math.abs(u-.5f)+Math.abs(v-.55f)*.55f;
-                if(distance<best){candidate=i;best=distance;}
-            }
-            return candidate;
+            // Drawing and taps share the same non-overlapping tree bounds.
+            for(int i=0;i<frames.length;i++)if(frames[i].contains(x,y))return i;
+            return -1;
         }
         @Override public boolean onTouchEvent(MotionEvent event){
             float x=event.getX(),y=event.getY();

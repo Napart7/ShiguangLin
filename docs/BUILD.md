@@ -18,7 +18,9 @@
 
 项目不依赖 Gradle 或远程依赖仓库。脚本会编译资源和 Java 源码，生成 DEX，执行压缩包对齐、签名和签名验证。安装包输出至 `dist\ShiguangLin.apk`。
 
-插画已包含在 `res/drawable-nodpi`。需要重新绘图时先安装 Pillow 和 NumPy。运行 `python art.py` 生成经典树木和日间场景，运行 `python illustrations/render.py` 生成 12 款新树、独立动画图层、星夜与黄昏背景。原尺寸 PNG 会写入 `build/illustrations/trees`。
+要保留旧安装包，可指定输出文件名，例如 `.\build.ps1 -ApkName ShiguangLin-1.6.apk`。构建时将[细雨、松涛和海浪](AUDIO.md)作为未压缩的 Ogg 资源打包，供 Android 直接读取。
+
+插画已包含在 `res/drawable-nodpi`。需要重新绘图时先安装 Pillow 和 NumPy。运行 `python art.py` 生成经典树木和日间场景，运行 `python illustrations/render.py` 生成 12 款新树、独立动画图层、星夜与黄昏背景及四季林地。原尺寸树木 PNG 会写入 `build/illustrations/trees`。单独重绘四季可运行 `python illustrations/seasons.py`。
 
 记录使用固定的树种编号。旧树为 0 至 7，新树为 8 至 19。资源文件 `tree8.webp` 和 `tree9.webp` 分别是枯树和幼苗，映射由 `Art.IDS` 管理。后续增加树种时须保留已经存储的编号。
 
@@ -39,17 +41,55 @@ GitHub 发布版的签名证书 SHA-256 指纹为
 Get-FileHash -Algorithm SHA256 .\ShiguangLin.apk
 ```
 
-## 不依赖 Android 的计时测试
+## 不依赖 Android 的单元测试
 
 ```powershell
 $src = "src\app\shiguanglin\local"
 New-Item -ItemType Directory -Force -Path build\tests | Out-Null
-javac -encoding UTF-8 -d build\tests "$src\Session.java" "$src\Entry.java" tests\SessionTest.java tests\EntryTest.java
+javac -encoding UTF-8 -d build\tests "$src\Session.java" "$src\Entry.java" "$src\Season.java" "$src\GroveLayout.java" "$src\ReleaseVersion.java" "$src\ForestScore.java" tests\ForestScoreTest.java tests\SessionTest.java tests\EntryTest.java tests\SeasonTest.java tests\GroveLayoutTest.java tests\ReleaseVersionTest.java
 java -cp build\tests app.shiguanglin.local.SessionTest
 java -cp build\tests app.shiguanglin.local.EntryTest
+java -cp build\tests app.shiguanglin.local.SeasonTest
+java -cp build\tests app.shiguanglin.local.GroveLayoutTest
+java -cp build\tests app.shiguanglin.local.ReleaseVersionTest
+java -cp build\tests app.shiguanglin.local.ForestScoreTest
 ```
 
-测试覆盖暂停与恢复、重启后的时钟换算、白名单切换、锁屏、提醒显示条件和截止时间。及时点击返回时，最多预留一秒完成系统切换。连续点击不能反复延长宽限，也不会延长原定专注时长。
+## 1.6 全屏拦截和排行榜
+
+- [SessionTest](../tests/SessionTest.java) 检查正计时和倒计时切换应用后仍保持原截止时间，验证空名单、已允许应用、系统界面、休息、暂停和重启。旧的离开超时字段不再参与计时。
+- [ForestScoreTest](../tests/ForestScoreTest.java) 覆盖北京时间跨午夜、闰日、跨年、去重、断签、当前未达标时保留昨日连续天数、过期和无效记录。
+- [ForestBoardTest](../tests/android/ForestBoardTest.java) 覆盖提交正文和网址的公开字段、三榜排序、并列名次、截止日期、按账号去重、分页、关闭帖子、非法输入和部分页读取失败。按下方 Robolectric 说明加入这个测试源文件和 `app.shiguanglin.local.ForestBoardTest`，与原来的两个测试类一起运行。
+- Android 14 专用模拟器覆盖升级 1.5，检查缺少两项或一项授权时无法启动。正计时打开名单外时钟，测试点空白、按返回键、侧滑返回，超过 10 秒仍可通过唯一按钮回到原会话。倒计时允许时钟，切换到通讯录触发拦截，锁屏撤下，解锁恢复，再切回时钟和系统设置检查放行。保持在拦截页直到倒计时完成，验证撤窗和种树。
+- 签名版读取公开仓库真实空榜并检查分享预览。隔离包用六个模拟用户检查排序、详情、表单和目标网址，不对外发布成绩。对真实账号的发布、编辑和关闭仍需参榜者在 GitHub 确认。
+- [排行榜规则及维护](BOARD.md) 说明帖子格式、跨日口径、更新和下榜。以下旧版本的测试结果仅反映当时的行为。
+
+## 1.5 更新与验证
+
+更新器只在打开“检查软件更新”时请求 [GitHub 最新正式版](https://api.github.com/repos/Napart7/ShiguangLin/releases/latest)。发布时使用 `v1.5` 或 `v1.5.1` 这样的标签，递增 `versionCode`，使 `versionName` 与标签对应。上传同签名的 `ShiguangLin.apk` 或带版本的 `ShiguangLin-1.5.apk`，同时存在时优先使用前者。
+
+更新器从发布信息中读取文件大小与 SHA-256 摘要，限制下载大小为 128 MiB。下载后检查完整性、包名、版本、签名证书及最低系统版本。缺少摘要或校验失败时停止安装。校验通过后系统安装器使用临时只读 URI 访问私有缓存中的 APK。首次来源授权和最终安装确认由 Android 处理。
+
+- [ReleaseVersionTest](../tests/ReleaseVersionTest.java) 覆盖多位数字、补丁版本、异常标签和安装包文件名。
+- [SessionTest](../tests/SessionTest.java) 覆盖两种计时不可暂停、休息可暂停、没有白名单和监督时的锁屏及解锁倒计时。
+- [UpdateCheckTest](../tests/android/UpdateCheckTest.java) 检查同包名、同签名且版本递增的升级，拒绝包名或签名不符、版本回退和系统版本过低的安装包。另验证安装器只能读取指定的缓存文件。
+- 在 JDK 21 上使用 JUnit 4.13.2、Robolectric 4.14.1 和 Android 15 API 35 运行两个 Android 测试类。把编译后的应用和测试类、JUnit、Robolectric 及其依赖加入类路径，使用 `java --add-opens=java.base/java.io=ALL-UNNAMED -cp <测试类路径> org.junit.runner.JUnitCore app.shiguanglin.local.TreeDataTest app.shiguanglin.local.UpdateCheckTest`。该 JVM 参数用于 Robolectric 关闭文件描述符，仅测试时需要。
+- Android 14 模拟器上，从 1.4.1 覆盖安装后恢复旧式暂停会话，检查严格专注、离开超时和设置页。使用真实发布接口检查当前版本，线上最新版本为 1.3，未触发下载或打开浏览器。
+- 模拟器上验证正计时手动种树、1 分钟倒计时自动种树、休息暂停和继续，以及无白名单和监督时退到桌面后锁屏 12 秒再解锁。检查小屏竖屏及横屏的启动按钮、计时方式和时长调节。
+- 在 1470 × 840 和 2160 × 1080 横屏下检查双栏布局。滚动树种和白名单选项后，时长与严格模式按钮仍可见。横屏开始倒计时，旋转回竖屏后海浪继续播放，计时结束后自动种树并停止播放。
+- 通过 Android 媒体服务核对松涛 106 秒和海浪 81 秒跨越循环点后仍在播放。重复选择同一录音不重播，切换细雨时仅保留一个播放器，选择安静、休息和完成专注后释放播放器。模拟器未启用音频输出，另对本地录音文件进行了试听。
+- 另用独立包名和临时签名的两个测试版本，通过本地输入流提供模拟发布元数据与 APK，验证下载写入、校验、首次来源授权和系统安装确认，完成 1.5 到 1.6 的测试升级。线上更高版本的实际下载仍待正式发布后验证。
+
+## 1.4.1 验证范围
+
+[GroveLayoutTest](../tests/GroveLayoutTest.java) 按 6 种画面宽度遍历每页 0 至 15 棵树的布局，检查记录顺序、行列间距、居中、边界和点击区域。Android 14 模拟器从 1.4 覆盖升级后，核对已命名的树、笔记和四季选择。
+
+## 1.4 验证范围
+
+- [SeasonTest](../tests/SeasonTest.java) 遍历 2024 至 2028 年每一天，覆盖自动、四个固定季节和异常值回退，并在上海和 UTC 时区检查闰日跨月。
+- 在 Android 14 测试模拟器上覆盖安装 1.3 至 1.4，核对成活、枯萎、树名和笔记。切换四季、重启应用，再恢复自动模式。保持林地页面打开，分别将模拟器日期设为 3、6、9、12 月首日，并在手动春季时改成 7 月。
+- 检查连续切换、点树查看详情、小屏布局、关闭和重新开启动效。关闭时对比两帧，确认林地静止。
+- 核对安装包内的录音和本地资源一致，解码确认时长为 88 秒。通过模拟器的系统媒体服务检查循环、重复选择、暂停、继续、切换环境音和结束专注时的播放器数量。模拟器未启用音频输出。
 
 ## 1.3 验证范围
 

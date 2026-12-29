@@ -14,14 +14,13 @@ import java.util.*;
 
 /** Local selection of launchable apps. Opening or searching the list needs no usage access. */
 public final class AllowPicker extends Kit {
-    static final String ACTIVATE="enableStrict";
     private final Set<String> chosen=new HashSet<>();
     private final List<App> installed=new ArrayList<>(),matches=new ArrayList<>();
     private final Rows rows=new Rows();
     private TextView save,access,empty,clear;
     private EditText search;
     private ListView list;
-    private boolean permission,activate,loaded;
+    private boolean permission,loaded;
     static final class App {
         final String id,label;
         final ResolveInfo info;
@@ -35,7 +34,6 @@ public final class AllowPicker extends Kit {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         initRoot(true);
-        activate=getIntent().getBooleanExtra(ACTIVATE,false);
         if(state==null)chosen.addAll(g.allowedApps());
         else chosen.addAll(state.getStringArrayList("chosen"));
         body=box(true);pad(body,17,0);
@@ -118,19 +116,17 @@ public final class AllowPicker extends Kit {
             access.setText("请在系统中允许「时光林」访问使用情况，用于识别前台应用。仅在严格专注切到后台时读取。");
             tap(access,0xffffedce,17,()->requestAccess(this));
         }else{
-            access.setText("严格专注时可自由使用选中的应用。离开时光林和白名单应用满 10 秒，树苗会枯萎。");
+            access.setText("专注时可使用选中的应用。名单外的普通应用会被全屏拦截，名单为空时也生效。");
             access.setOnClickListener(null);access.setClickable(false);access.setBackground(bg(SOFT,17));
         }
         clear.setEnabled(!chosen.isEmpty());clear.setAlpha(chosen.isEmpty()?.4f:1);
         save.setEnabled(loaded);save.setAlpha(loaded?1:.6f);
-        String action=needsAccess?"去授权":activate?"保存并开启严格模式":"保存名单";
+        String action=needsAccess?"去授权":"保存名单";
         save.setText(action+"  ·  "+chosen.size()+" 个");
     }
     private void saveList(){
         if(!chosen.isEmpty() && !UsageGate.granted(this)){requestAccess(this);return;}
-        SharedPreferences.Editor editor=p.edit().putStringSet("allowedApps",new HashSet<>(chosen));
-        if(activate)editor.putBoolean("strict",true);
-        editor.apply();finish();
+        p.edit().putStringSet("allowedApps",new HashSet<>(chosen)).apply();finish();
     }
     static void requestAccess(Kit host){
         Intent i=new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS,Uri.parse("package:"+host.getPackageName()));
