@@ -20,7 +20,7 @@ public final class UpdateActivity extends Kit {
         final UpdateCheck check;
         final Handler main=new Handler(Looper.getMainLooper());
         UpdateActivity owner;
-        String message="正在检查最新版本",tag;
+        String message="正在通过多条线路检查新版",tag;
         int progress=-1;
         boolean done,launch,waiting,retry;
         Job(Context c){check=new UpdateCheck(c);}
@@ -66,7 +66,7 @@ public final class UpdateActivity extends Kit {
         gap(panel,16);bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
         add(panel,bar,MATCH,10);gap(panel,12);
-        add(panel,txt("发现正式新版会自动下载。核对安装包、版本和签名后，由 Android 确认安装。",14,GREY,false),MATCH,WRAP);
+        add(panel,txt("通过第三方中转站检查并自动下载新版，线路慢或中断时自动切换。核对安装包和签名后，由你在 Android 系统窗口确认更新。",14,GREY,false),MATCH,WRAP);
         gap(body,20);
         action=button("",true,this::act);add(body,action,MATCH,52);gap(body,16);
         paint();
@@ -127,10 +127,14 @@ public final class UpdateActivity extends Kit {
     @Override public Object onRetainNonConfigurationInstance(){return job;}
     @Override protected void onResume(){super.onResume();resumed=true;paint();}
     @Override protected void onPause(){resumed=false;super.onPause();}
+    @Override public void finish(){
+        if(job!=null && !job.done)job.check.cancel();
+        super.finish();
+    }
     @Override protected void onDestroy(){
         if(job!=null && job.owner==this){
             job.owner=null;
-            if(!isChangingConfigurations())job.check.cancel();
+            if(!isChangingConfigurations() && !isFinishing() && !job.done)job.check.cancel();
         }
         super.onDestroy();
     }

@@ -355,7 +355,7 @@ abstract class Pages extends Kit {
     void settings(){
         title("设置");
         LinearLayout version=card(3);
-        item(version,"检查软件更新","自动下载新版，安装前由系统确认","v"+installedVersion(),this::updates);
+        item(version,"检查软件更新","多线路中转下载，异常时自动换线","v"+installedVersion(),this::updates);
         gap(body,12);
         LinearLayout options=card(4);
         item(options,"每日目标","",p.getInt("goal",120)+" 分钟",()->number("每日专注目标（分钟）",p.getInt("goal",120),1,1440,n->{

@@ -18,7 +18,7 @@
 
 项目不依赖 Gradle 或远程依赖仓库。脚本会编译资源和 Java 源码，生成 DEX，执行压缩包对齐、签名和签名验证。安装包输出至 `dist\ShiguangLin.apk`。
 
-要保留旧安装包，可指定输出文件名，例如 `.\build.ps1 -ApkName ShiguangLin-1.6.apk`。构建时将[细雨、松涛和海浪](AUDIO.md)作为未压缩的 Ogg 资源打包，供 Android 直接读取。
+要保留旧安装包，可指定输出文件名，例如 `.\build.ps1 -ApkName ShiguangLin-1.7.apk`。构建时将[细雨、松涛和海浪](AUDIO.md)作为未压缩的 Ogg 资源打包，供 Android 直接读取。
 
 插画已包含在 `res/drawable-nodpi`。需要重新绘图时先安装 Pillow 和 NumPy。运行 `python art.py` 生成经典树木和日间场景，运行 `python illustrations/render.py` 生成 12 款新树、独立动画图层、星夜与黄昏背景及四季林地。原尺寸树木 PNG 会写入 `build/illustrations/trees`。单独重绘四季可运行 `python illustrations/seasons.py`。
 
@@ -54,6 +54,25 @@ java -cp build\tests app.shiguanglin.local.GroveLayoutTest
 java -cp build\tests app.shiguanglin.local.ReleaseVersionTest
 java -cp build\tests app.shiguanglin.local.ForestScoreTest
 ```
+
+<a id="update-relays"></a>
+
+## 1.7 多线路更新
+
+[UpdateRoutes](../src/app/shiguanglin/local/UpdateRoutes.java) 仅允许下列 HTTPS 中转站。各子域可能共用基础设施，站点可用性和速度随地区及时间变化。
+
+| 中转站 | 查询版本 | 下载 APK |
+| --- | --- | --- |
+| `gh-proxy.org`、`gh-proxy.com` | 首轮并行 | 优先尝试 |
+| `hk.gh-proxy.org`、`cdn.gh-proxy.org`、`edgeone.gh-proxy.org` | 备用 | 备用 |
+| `ghproxy.net` | 不使用 | 备用 |
+
+- 请求地址由固定中转站、斜杠和公开的上游地址组成。上游固定为本项目的最新正式版接口和带标签的发布附件地址。客户端禁用重定向，只接受 HTTP 200，保留系统 TLS 验证。全部失败时显示重试，禁止直连回退。排行榜的独立访问方式保持不变。
+- 检查版本时使用分钟粒度的查询参数，最多读取 1 MiB。两条首选线路并行，失败或等待 750 毫秒时增加备用线路，查询预算为 7.5 秒。过滤草稿、预发布、早于本机的版本、异常标签及缺少有效附件的响应。在首个有效响应后通常留 600 毫秒比较结果。只有一个与本机同版的响应时会交叉检查，最长留 1.2 秒。选取已收到的最高正式版，同一最高版本大小或摘要冲突时停止。
+- 下载先发一条普通 GET，200 毫秒内未取得有效首段时启用第二条。最多同时比较两条，优先选取通过长度和 ZIP 文件头检查、先取得 32 KiB 的连接，保留首段并继续读取同一条流。取消其他请求，只写一个临时文件。每轮首段预算 6.5 秒，连接和读取超时分别为 4 秒和 5 秒。还有备选且剩余超过 256 KiB 时，按至少 8 秒的窗口检查平均速度，低于 32 KiB/s 时换线。传输过程总预算 4 分钟，阻塞中的读取还受单次超时限制。
+- 失败换线从头写入并重新计算 SHA-256，可能额外消耗流量。上限 128 MiB。中转返回的摘要仅用于完整性检查。[UpdateCheck](../src/app/shiguanglin/local/UpdateCheck.java) 还比对已安装应用的签名证书、包名、版本号、版本名及系统兼容性。校验通过后才向 Android 安装器提供临时只读 URI。签名不符时应停止，勿卸载旧版绕开保护。
+- 运行下方 Robolectric 测试时同时编译 [UpdateRoutesTest](../tests/android/UpdateRoutesTest.java) 并加入 `app.shiguanglin.local.UpdateRoutesTest`。离线测试覆盖并行查询、旧缓存、摘要冲突、超时、伪装文件、重定向、下载截断、校验失败、取消和允许的请求地址。Android 14 模拟器另以真实线上 1.6 安装包验证正常下载和两条首选线路不可用时的备用下载。
+- 发布时仍使用同一仓库和正式版标签。上传完整 APK 并确认发布信息中含有 `state=uploaded`、文件大小和 `sha256` 摘要后再设为最新版。旧版升级到 1.7 之前使用旧代码，必要时可以手动中转下载并覆盖安装。
 
 ## 1.6 全屏拦截和排行榜
 

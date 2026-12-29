@@ -19,6 +19,16 @@
 
 ---
 
+## 1.7 · 多线路更新
+
+进入 **设置 → 检查软件更新**。时光林会并行查询正式版，发现新版后自动选线下载。更新页显示线路和进度。遇到超时、持续低速、断线或文件损坏会自动重试其他线路。所有线路都失败时可以点 **重新检查**。
+
+已安装的 1.6 和更早版本仍沿用旧版更新方式。如果首次升级很慢，可以使用 [中转下载 1.7](https://gh-proxy.org/https://github.com/Napart7/ShiguangLin/releases/download/v1.7/ShiguangLin.apk) 或 [备用中转](https://gh-proxy.com/https://github.com/Napart7/ShiguangLin/releases/download/v1.7/ShiguangLin.apk)。手动下载请核对 APK 的 SHA-256，保留原应用并直接覆盖安装。安装 1.7 后，应用内更新全程走中转。
+
+```text
+91404562ce8c3926e1d85a673ddc4b359b2cd405ba44c3f8e9ab6e3c11f998b1
+```
+
 ## 1.6 · 云端排行榜和全屏拦截
 
 在 **统计 → 云端排行榜** 切换树木数量、专注时长和持之以恒三个榜单。按北京时间每天累计专注满 **60 分钟** 算一天，跨午夜的专注分到两天。今天尚未达标时保留昨天的连续天数，漏掉完整一天后归零。个人每日目标不改变统一门槛。点参榜人的名字即可查看各树种的数量。
@@ -33,7 +43,7 @@
 
 点右上角的**环境音**，可以选择巴西乡间的细雨、希腊松林的风声或英国海滩的海浪。三段[实地录音](docs/AUDIO.md)已随应用打包，断网也能循环播放。选择**安静**可随时停止声音。
 
-当前源码为 1.6。页面顶部的下载链接始终指向 GitHub 已发布的正式版。
+当前源码为 1.7。页面顶部的下载链接始终指向 GitHub 已发布的正式版。
 
 ## 1.4.1 · 林地排列
 
@@ -99,12 +109,13 @@
 
 | 版本 | 适用场景 | 安装包 |
 | --- | --- | --- |
+| [**1.7** · 多线路更新](https://github.com/Napart7/ShiguangLin/releases/tag/v1.7) | 5 条版本查询线路、6 条下载线路，支持自动换线和签名校验 | [下载 1.7](https://gh-proxy.org/https://github.com/Napart7/ShiguangLin/releases/download/v1.7/ShiguangLin.apk) |
 | [**1.6** · 全屏拦截与云端排行榜](https://github.com/Napart7/ShiguangLin/releases/tag/v1.6) | 严格模式全屏拦截、三个公开分榜、四季林地、离线自然声和应用内更新 | [下载 1.6](https://github.com/Napart7/ShiguangLin/releases/download/v1.6/ShiguangLin.apk) |
 | [**1.3** · 会动的森林](https://github.com/Napart7/ShiguangLin/releases/tag/v1.3) | 新增 12 款树木、动态生长和每棵树的独立名字 | [下载 1.3](https://github.com/Napart7/ShiguangLin/releases/download/v1.3/ShiguangLin.apk) |
 | [**1.2** · 专注监督](https://github.com/Napart7/ShiguangLin/releases/tag/v1.2) | 需要名单外弹窗、一键返回和手动选版本。可在设置里停用监督 | [下载 1.2](https://github.com/Napart7/ShiguangLin/releases/download/v1.2/ShiguangLin.apk) |
 | [**1.1** · 应用白名单](https://github.com/Napart7/ShiguangLin/releases/tag/v1.1) | 只需要白名单和离开倒计时，不使用悬浮窗 | [下载 1.1](https://github.com/Napart7/ShiguangLin/releases/download/v1.1/ShiguangLin.apk) |
 
-下载后在手机上打开 `ShiguangLin.apk`。使用官方同签名旧版的用户可直接覆盖安装 1.6，保留林地和记录。每个发布页都附有 `SHA256.txt`，可用于核对下载文件。
+下载后在手机上打开 `ShiguangLin.apk`。使用官方同签名旧版的用户可直接覆盖安装 1.7，保留林地和记录。每个发布页都附有 `SHA256.txt`，可用于核对下载文件。
 
 从 1.5 起，点**设置 → 检查软件更新**就会查询最新正式版。发现新版后，时光林会自动下载安装包，显示进度，校验通过后直接打开 Android 安装窗口，全程无需浏览器。首次更新时，系统可能要求允许时光林安装应用。授权后返回即可继续，最后点系统的**更新**确认。取消安装后，可以在更新页点**继续安装**。网络中断时可点**重新检查**。
 
@@ -115,7 +126,9 @@
 
 ## 权限与隐私
 
-专注、环境音、树木插画和本地统计可以离线使用。主动检查更新或浏览云端排行榜时会连接 GitHub。打开预填成绩页时汇总数据会包含在网址中。确认发布后，GitHub 账号、树种分布、总棵数、总时长、连续达标天数和末次达标日期对所有人可见。笔记、树名、标签、白名单和具体专注时段不参榜。
+专注、环境音、树木插画和本地统计可以离线使用。从 1.7 起，仅当你打开检查更新页时，更新器才通过[第三方 HTTPS 中转站](docs/BUILD.md#update-relays)查询版本和下载新版，不会直接连接 GitHub 或跟随跳转。中转站可见 IP 地址、应用版本和所请求的公开路径。更新请求不包含专注记录、笔记或账号信息。
+
+浏览云端排行榜仍会直接连接 GitHub。打开预填成绩页时汇总数据会包含在网址中。确认发布后，GitHub 账号、树种分布、总棵数、总时长、连续达标天数和末次达标日期对所有人可见。笔记、树名、标签、白名单和具体专注时段不参榜。
 
 | 授权 | 用途 |
 | --- | --- |
