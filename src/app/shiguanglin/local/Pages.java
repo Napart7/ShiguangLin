@@ -22,6 +22,7 @@ abstract class Pages extends Kit {
         for(Entry e:all)if(e.ok)ok++;
         page=Math.min(page,n-1);
         Art.Field field=art.new Field(this,all,page);
+        field.onTree=this::edit;
         field.setContentDescription("已种下 "+ok+" 棵树");
         add(body,field,MATCH,(Math.min(width(),540)-42)*2/3);
         gap(body,8);
@@ -33,7 +34,7 @@ abstract class Pages extends Kit {
             add(row,iconBtn("right","下一片林地",GREEN,SOFT,()->{page=(page+1)%n;redraw();}),39,39);
         }
         add(body,row,MATCH,42);
-        section("种植记录");
+        section(total==0?"种植记录":"种植记录  ·  点树或记录查看详情");
         LinearLayout list=card(6);
         if(total==0){
             gap(list,18);add(list,icon("sprout",GREEN),37,37);gap(list,12);
@@ -42,9 +43,13 @@ abstract class Pages extends Kit {
         for(int i=page*15;i<Math.min(total,page*15+15);i++){
             Entry e=all.get(i);
             LinearLayout line=box(false);pad(line,9,12);
-            ImageView pic=new ImageView(this);pic.setImageBitmap(art.trees[e.ok?e.species:8]);add(line,pic,43,47);gap(line,12);
+            ImageView pic=new ImageView(this);pic.setImageBitmap(art.thumbnail(e.ok?e.species:Art.WITHERED));add(line,pic,43,47);gap(line,12);
             LinearLayout info=box(true);
-            add(info,txt(e.tag+"  ·  "+Grove.TREES[e.species],16,INK,true),MATCH,WRAP);gap(info,4);
+            String species=e.tag+"  ·  "+Grove.TREES[e.species];
+            TextView name=txt(e.name.isEmpty()?species:e.name,16,INK,true);
+            name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            add(info,name,MATCH,WRAP);gap(info,4);
+            if(!e.name.isEmpty()){add(info,txt(species,13,GREEN,false),MATCH,WRAP);gap(info,4);}
             add(info,txt(DATE.format(e.date()),12,GREY,false),MATCH,WRAP);
             if(!e.note.isEmpty()){
                 TextView memo=txt(e.note,13,GREY,false);memo.setMaxLines(2);gap(info,5);add(info,memo,MATCH,WRAP);
@@ -55,13 +60,77 @@ abstract class Pages extends Kit {
         }
     }
     void edit(Entry e){
-        LinearLayout l=sheet(e.tag+"  ·  "+Grove.TREES[e.species]);
+        LinearLayout l=sheet(e.ok?"这棵树的故事":"专注记录");
+        if(e.ok){
+            add(l,art.new Portrait(this,e.species),152,158);gap(l,8);
+            add(l,center(e.name.isEmpty()?Grove.TREES[e.species]:e.name,21,INK,true),MATCH,WRAP);
+            gap(l,6);
+        }
+        add(l,txt(e.ok && e.name.isEmpty()?e.tag:e.tag+"  ·  "+Grove.TREES[e.species],15,GREEN,true),MATCH,WRAP);gap(l,6);
         add(l,txt(DATE.format(e.date())+"   "+(e.ok?clock(e.seconds):"未完成"),14,GREY,false),MATCH,WRAP);
         gap(l,17);add(l,txt(e.note.isEmpty()?"还没有笔记":e.note,16,INK,false),MATCH,WRAP);gap(l,22);
+        if(e.ok){add(l,nameButton(e,()->edit(e)),MATCH,48);gap(l,9);}
         add(l,button("编辑笔记",true,()->input("专注笔记",e.note,"写下专注内容",500,note->{e.note=note;g.records.put(e);redraw();})),MATCH,48);
         gap(l,8);TextView del=center("删除记录",15,RED,false);
         tap(del,0,22,()->confirm("删除这次记录？","相应的树和统计也会移除。","删除",()->{g.records.delete(e.start);redraw();}));
         add(l,del,MATCH,42);show(l);
+    }
+    View nameButton(Entry e,Runnable back){
+        LinearLayout line=box(false);line.setGravity(Gravity.CENTER);
+        add(line,icon("edit",GREEN),20,20);gap(line,7);
+        add(line,center(e.name.isEmpty()?"给树取名":"修改树名",16,GREEN,true),WRAP,WRAP);
+        tap(line,WHITE,24,()->nameTree(e,back));
+        return line;
+    }
+    private void nameTree(Entry e,Runnable back){
+        if(!e.ok)return;
+        LinearLayout l=sheet(e.name.isEmpty()?"给树取名":"修改树名");
+        String original=Grove.TREES[e.species];
+        add(l,txt("只给这棵"+original+"取名，留空可恢复树种名。",14,GREY,false),MATCH,WRAP);
+        gap(l,15);
+        EditText input=new EditText(this);input.setSingleLine(true);
+        input.setTextSize(18);input.setTextColor(INK);input.setHintTextColor(GREY);input.setBackground(bg(WHITE,16));
+        pad(input,14,12);input.setHint(original);input.setText(e.name);input.setSelection(input.length());
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        add(l,input,MATCH,WRAP);gap(l,6);
+        TextView count=txt("",13,GREY,false);count.setGravity(Gravity.END);
+        add(l,count,MATCH,WRAP);gap(l,12);
+        LinearLayout buttons=box(false);
+        weight(buttons,button("取消",false,()->{close();back.run();}),48);gap(buttons,10);
+        TextView save=button("保存",true,()->{
+            String name=Entry.cleanName(input.getText().toString());
+            if(!g.records.rename(e.start,name)){close();redraw();tell("这条记录已不存在");return;}
+            e.name=name;
+            close();
+            int pos=scroll.getScrollY();
+            redraw();
+            ScrollView list=scroll;list.post(()->list.scrollTo(0,pos));
+            back.run();
+        });
+        weight(buttons,save,48);add(l,buttons,MATCH,WRAP);
+        Runnable update=()->{
+            String value=input.getText().toString();
+            int n=value.codePointCount(0,value.length());
+            boolean valid=n<=Entry.NAME_LIMIT;
+            count.setText((valid?"":"最多 16 个字符    ")+n+" / "+Entry.NAME_LIMIT);
+            count.setTextColor(valid?GREY:RED);save.setEnabled(valid);save.setAlpha(valid?1f:.45f);
+            save.setText(Entry.cleanName(value).isEmpty()?(e.name.isEmpty()?"保留原名":"恢复原名"):"保存");
+        };
+        input.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence text,int start,int count,int after){}
+            public void onTextChanged(CharSequence text,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable text){update.run();}
+        });
+        update.run();
+        input.setOnEditorActionListener((v,action,event)->{
+            if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_DONE)return false;
+            if(save.isEnabled())save.performClick();
+            return true;
+        });
+        show(l);
+        dialog.setOnCancelListener(d->{if(!isFinishing() && !isDestroyed())back.run();});
+        input.requestFocus();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
     void progress(LinearLayout host,String name,long seconds,long goal,int col){
         LinearLayout line=box(false);
@@ -290,6 +359,7 @@ abstract class Pages extends Kit {
         add(l,button("查看最新版本",true,()->openProject("/releases/latest")),MATCH,50);
         gap(l,17);add(l,txt("选择版本",15,INK,true),MATCH,30);gap(l,4);
         LinearLayout versions=box(true);versions.setBackground(bg(WHITE,18));
+        item(versions,"1.3  ·  会动的森林","20 种树、专注完成后可取名","",()->openProject("/releases/tag/v1.3"));
         item(versions,"1.2  ·  专注监督","名单外应用弹窗和返回按钮","",()->openProject("/releases/tag/v1.2"));
         item(versions,"1.1  ·  应用白名单","仅倒计时，不显示悬浮窗","",()->openProject("/releases/tag/v1.1"));
         item(versions,"所有发布版本","含后续更新和版本说明","",()->openProject("/releases"));
@@ -313,6 +383,10 @@ abstract class Pages extends Kit {
         item(options,"应用白名单","仅在严格模式下生效",allowedCount(),()->pickApps(false));
         item(options,"专注监督","在名单外应用上显示返回按钮",supervisionState(),()->supervision(0));
         item(options,"环境音","",Grove.SOUNDS[p.getInt("sound",0)],this::sounds);
+        item(options,"树木动效","省电模式或系统关闭动画时自动静止",p.getBoolean("motion",true)?"已开":"已关",()->{
+            p.edit().putBoolean("motion",!p.getBoolean("motion",true)).apply();
+            int pos=scroll.getScrollY();redraw();ScrollView view=scroll;view.post(()->view.scrollTo(0,pos));
+        });
         item(options,"专注时屏幕常亮","",p.getBoolean("awake",false)?"已开":"已关",()->{
             p.edit().putBoolean("awake",!p.getBoolean("awake",false)).apply();redraw();
         });
@@ -327,7 +401,7 @@ abstract class Pages extends Kit {
         });
         section("本地数据");
         LinearLayout backups=card(4);
-        item(backups,"导出记录","含笔记，请选择本机存储位置","",()->document(true));
+        item(backups,"导出记录","含树名和笔记，请选择本机存储位置","",()->document(true));
         item(backups,"导入记录","仅支持时光林备份，自动跳过重复项","",()->document(false));
         gap(body,20);add(body,center("时光林  "+installedVersion()+"    ·    数据仅保存在本机",13,GREY,false),MATCH,32);
     }

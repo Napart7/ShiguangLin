@@ -20,11 +20,12 @@ public final class Main extends Pages {
         initRoot(false);
         if(g.art==null)g.art=new Art(this);art=g.art;
         minutes=p.getInt("minutes",25);up=p.getBoolean("up",false);
-        if(saved!=null){tab=saved.getInt("tab");period=saved.getInt("period");offset=saved.getInt("offset");}
+        if(saved!=null){tab=saved.getInt("tab");period=saved.getInt("period");offset=saved.getInt("offset");page=saved.getInt("page");}
         if(saved!=null)permissionReturn=saved.getInt("permissionReturn",-1);
     }
     @Override public void onSaveInstanceState(Bundle b){
         b.putInt("permissionReturn",permissionReturn);
+        b.putInt("page",page);
         b.putInt("tab",tab);b.putInt("period",period);b.putInt("offset",offset);super.onSaveInstanceState(b);
     }
     @Override protected void onStart(){
@@ -88,18 +89,32 @@ public final class Main extends Pages {
         String msg=p.getString("result","");
         boolean won=p.getBoolean("won",false),rested=p.getBoolean("rested",false);
         p.edit().remove("result").apply();
+        if(won){
+            Entry planted=g.records.find(p.getLong("resultStart",p.getLong("start",0)));
+            if(planted!=null && planted.ok){celebrate(planted);return;}
+        }
         LinearLayout l=sheet(msg);
         if(!rested){
-            ImageView pic=new ImageView(this);pic.setImageBitmap(art.trees[won?p.getInt("type",0):8]);
+            Art.Portrait pic=art.new Portrait(this,won?p.getInt("type",0):Art.WITHERED);
             add(l,pic,145,152);gap(l,12);
             String d=duration(p.getInt("last",0));
             add(l,center(won?"本次专注 "+d:"本次未完成，未计入专注时长",16,GREY,false),MATCH,WRAP);gap(l,15);
         }
-        if(won){
-            add(l,button("休息 "+p.getInt("break",5)+" 分钟",true,()->{close();g.begin(Session.BREAK);}),MATCH,50);
-            gap(l,9);
-        }
-        add(l,button(won?"查看林地":rested?"继续专注":"重新准备",!won,()->{close();tab=won?1:0;page=0;refresh();}),MATCH,48);show(l);
+        add(l,button(won?"查看林地":rested?"继续专注":"重新准备",true,()->{close();tab=won?1:0;page=0;refresh();}),MATCH,48);show(l);
+    }
+    void celebrate(Entry e){
+        LinearLayout l=box(true);close();pad(l,20,21);
+        TextView status=center("专注完成  ·  "+duration(e.seconds),14,GREEN,true);
+        pad(status,16,8);status.setBackground(bg(SOFT,22));add(l,status,WRAP,WRAP);
+        gap(l,10);add(l,art.new Portrait(this,e.species),198,207);gap(l,8);
+        add(l,center(e.name.isEmpty()?"种下了一棵"+Grove.TREES[e.species]:e.name,23,INK,true),MATCH,WRAP);
+        gap(l,6);
+        add(l,center(e.name.isEmpty()?"取名可选，之后也能在林地里修改":e.tag+"  ·  "+Grove.TREES[e.species],14,GREY,false),MATCH,WRAP);
+        gap(l,10);add(l,nameButton(e,()->celebrate(e)),MATCH,48);
+        gap(l,19);
+        add(l,button("休息 "+p.getInt("break",5)+" 分钟",true,()->{close();g.begin(Session.BREAK);}),MATCH,50);
+        gap(l,8);add(l,button("查看林地",false,()->{close();tab=1;page=0;refresh();}),MATCH,48);
+        show(l);
     }
     void stretch(){
         LinearLayout.LayoutParams lp=size(1,3);lp.weight=1;body.addView(new Space(this),lp);
@@ -132,12 +147,26 @@ public final class Main extends Pages {
         stretch();
         dial=art.new Dial(this);
         dial.minutes=minutes;dial.editable=!running&&!up;dial.active=running;dial.rest=rest;
-        dial.stage=3;dial.type=running?s.species:p.getInt("species",0);
+        dial.type=running?s.species:p.getInt("species",0);
         dial.update=()->change(dial.minutes);
-        if(!running){dial.setOnClickListener(v->chooseTree());dial.setContentDescription("选择树种，拖动外环调整专注时长");}
+        if(!running){dial.setOnClickListener(v->chooseTree());dial.setContentDescription(up?"选择树种":"选择树种，拖动外环调整专注时长");}
         int reserve=running?375:(compact?422:458)+(up?22:0)+(strict?40:0);
         int dimension=Math.min(Math.min(width()-37,346),Math.max(135,avail-reserve));
         add(body,dial,MATCH,dimension);
+        // On window resize Android can report the old configuration for one layout pass.
+        // Reserve space for controls using the measured viewport, excluding the bottom bar.
+        Art.Dial face=dial;
+        int controls=running?(s.strict?321:247):(compact?285:320)+(up?22:0)+(strict?40:0);
+        scroll.addOnLayoutChangeListener((v,left,top,right,bottom,oldL,oldT,oldR,oldB)->{
+            int h=Math.min(dp(346),Math.min(right-left-dp(42),bottom-top-dp(controls)));
+            int fit=Math.max(dp(126),h);
+            if(face.getLayoutParams().height!=fit)face.post(()->{
+                if(!face.isAttachedToWindow())return;
+                ViewGroup.LayoutParams params=face.getLayoutParams();
+                params.height=fit;
+                face.setLayoutParams(params);
+            });
+        });
         LinearLayout time=box(false);time.setGravity(Gravity.CENTER);
         int textSize=running?54:compact?42:49;
         timer=center("",textSize,INK,true);timer.setLetterSpacing(.012f);
@@ -203,8 +232,7 @@ public final class Main extends Pages {
         String display=clock(countUp?s.elapsed(now)/1000:(s.left(now)+999)/1000);
         if(!display.contentEquals(timer.getText()))timer.setText(display);
         float progress=Math.min(1f,s.elapsed(now)/(float)(countUp?60000:s.limit()));
-        dial.stage=progress<.13?0:progress<.40?1:progress<.75?2:3;
-        dial.fraction=progress;dial.invalidate();
+        dial.progress(progress,s.paused);
     }
     void change(int m){
         minutes=Math.max(1,Math.min(180,m));p.edit().putInt("minutes",minutes).apply();
@@ -221,23 +249,48 @@ public final class Main extends Pages {
     }
     View chip(String title,Runnable click){
         LinearLayout l=box(false);l.setGravity(Gravity.CENTER);pad(l,15,0);
-        TextView label=txt(title,15,INK,true);label.setSingleLine();label.setMaxWidth(dp(Math.max(64,width()-245)));
+        TextView label=txt(title,15,INK,true);label.setSingleLine();label.setMaxWidth(dp(Math.max(62,Math.min(155,(width()-154)/2))));
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);add(l,label,WRAP,WRAP);gap(l,7);
         add(l,icon("down",GREY),15,15);tap(l,WHITE,24,click);return l;
     }
     void chooseTree(){
+        showTrees(p.getInt("species",0)>=8 || !p.getBoolean("newTreesSeen",false));
+    }
+    private void showTrees(boolean recent){
         LinearLayout l=sheet("选择树种");
-        for(int i=0;i<8;i+=2){
+        int selected=p.getInt("species",0);
+        add(l,segments(new String[]{"新树  ·  12","经典  ·  8"},recent?0:1,
+            k->{if((k==0)!=recent)showTrees(k==0);}),MATCH,44);
+        gap(l,14);
+        int end=recent?Grove.TREES.length:8;
+        boolean compact=getResources().getConfiguration().screenHeightDp<710;
+        int available=getResources().getConfiguration().screenHeightDp;
+        int ht=compact?Math.max(44,Math.min(68,(available-365)/4)):86;
+        for(int i=recent?8:0;i<end;i+=3){
             LinearLayout row=box(false);
-            for(int j=i;j<i+2;j++){
+            for(int j=i;j<i+3;j++){
                 int k=j;
-                LinearLayout cell=box(true);pad(cell,4,8);
-                ImageView t=new ImageView(this);t.setImageBitmap(art.trees[j]);add(cell,t,84,88);
-                gap(cell,6);add(cell,center(Grove.TREES[k],15,INK,true),MATCH,22);
-                tap(cell,p.getInt("species",0)==j?SOFT:WHITE,20,()->{p.edit().putInt("species",k).apply();close();refresh();});
-                if(i!=j)gap(row,9);weight(row,cell,WRAP);
-            }add(l,row,MATCH,WRAP);gap(l,9);
-        }show(l);
+                if(i!=j)gap(row,7);
+                if(j>=end){weight(row,new Space(this),1);continue;}
+                LinearLayout cell=box(true);pad(cell,3,compact?6:9);
+                if(j==selected)add(cell,art.new Portrait(this,j),MATCH,ht);
+                else{
+                    ImageView t=new ImageView(this);t.setImageBitmap(art.thumbnail(j));
+                    t.setScaleType(ImageView.ScaleType.FIT_CENTER);pad(t,3,3);add(cell,t,MATCH,ht);
+                }
+                gap(cell,4);
+                TextView label=center(Grove.TREES[k],14,j==selected?GREEN:INK,true);
+                label.setMaxLines(1);label.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                add(cell,label,MATCH,22);
+                cell.setSelected(j==selected);
+                tap(cell,j==selected?0xffd8ecdb:WHITE,18,()->{
+                    p.edit().putInt("species",k).putBoolean("newTreesSeen",true).apply();close();refresh();
+                });
+                weight(row,cell,WRAP);
+            }
+            add(l,row,MATCH,WRAP);if(i+3<end)gap(l,7);
+        }
+        show(l);
     }
     void chooseTag(){
         List<String> tags=g.tags();LinearLayout l=sheet("选择标签");

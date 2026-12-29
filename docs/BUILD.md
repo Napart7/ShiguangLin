@@ -18,7 +18,9 @@
 
 项目不依赖 Gradle 或远程依赖仓库。脚本会编译资源和 Java 源码，生成 DEX，执行压缩包对齐、签名和签名验证。安装包输出至 `dist\ShiguangLin.apk`。
 
-插画已包含在 `res/drawable-nodpi`。仅在修改插画时才需要安装 Pillow 和 NumPy 后运行 `python art.py`。
+插画已包含在 `res/drawable-nodpi`。需要重新绘图时先安装 Pillow 和 NumPy。运行 `python art.py` 生成经典树木和日间场景，运行 `python illustrations/render.py` 生成 12 款新树、独立动画图层、星夜与黄昏背景。原尺寸 PNG 会写入 `build/illustrations/trees`。
+
+记录使用固定的树种编号。旧树为 0 至 7，新树为 8 至 19。资源文件 `tree8.webp` 和 `tree9.webp` 分别是枯树和幼苗，映射由 `Art.IDS` 管理。后续增加树种时须保留已经存储的编号。
 
 ### 签名与升级
 
@@ -42,11 +44,21 @@ Get-FileHash -Algorithm SHA256 .\ShiguangLin.apk
 ```powershell
 $src = "src\app\shiguanglin\local"
 New-Item -ItemType Directory -Force -Path build\tests | Out-Null
-javac -encoding UTF-8 -d build\tests "$src\Session.java" "$src\Entry.java" tests\SessionTest.java
+javac -encoding UTF-8 -d build\tests "$src\Session.java" "$src\Entry.java" tests\SessionTest.java tests\EntryTest.java
 java -cp build\tests app.shiguanglin.local.SessionTest
+java -cp build\tests app.shiguanglin.local.EntryTest
 ```
 
 测试覆盖暂停与恢复、重启后的时钟换算、白名单切换、锁屏、提醒显示条件和截止时间。及时点击返回时，最多预留一秒完成系统切换。连续点击不能反复延长宽限，也不会延长原定专注时长。
+
+## 1.3 验证范围
+
+- Android 14 x86_64 模拟器上先用 1.2 完成专注，再覆盖安装 1.3，确认旧树、时长和记录仍在。
+- 逐一切换 12 款新树，对比不同时间的表盘画面。检查暂停、关闭动效、后台完成、放弃专注、点树和点记录。检查小屏及横屏滚动操作。
+- 测试完成页取名、跳过、取消修改、名称超长、清空恢复和改名后编辑笔记。独立的 `EntryTest` 检查 Unicode 字符计数与非法输入。
+- [TreeDataTest](../tests/android/TreeDataTest.java) 使用 JUnit 4.13.2 和 Robolectric 4.14.1 的 Android 15 API 35 环境及原生 SQLite。将该测试与应用编译产物放在同一测试类路径，运行 `org.junit.runner.JUnitCore app.shiguanglin.local.TreeDataTest`。覆盖第 1 版数据库升级、第 2 版数据库重开、同树种记录隔离、20 种树的备份往返、旧六列记录、重复跳过和无效数据回滚。
+
+数据库为 `grove.db`，升级时为旧表追加默认空字符串的 `name` 列。手动备份保留 `GROVE-1` 文件头。已命名记录在第七项写入树名，未命名记录沿用六项格式。还原以开始时间去重，现有记录优先。
 
 ## 1.2 验证范围
 

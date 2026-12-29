@@ -7,7 +7,10 @@ import java.util.*;
 import org.json.*;
 
 public final class Grove extends Application {
-    static final String[] TREES={"青栎","山樱","雪松","红枫","银杏","蓝花楹","苹果树","白桦"};
+    // Species are stored by index in SQLite and backups. Append new varieties at the end.
+    static final String[] TREES={"青栎","山樱","雪松","红枫","银杏","蓝花楹","苹果树","白桦",
+        "青丝垂柳","朱砂梅","紫藤花树","海风椰树","蜜橘","凤凰木","迎客松","金秋落叶松",
+        "初雪冷杉","星月桂","灯火树屋","云鲸树"};
     static final String[] SOUNDS={"安静","细雨","松涛","海浪"};
     static final String[] TAGS={"学习","工作","阅读","运动","冥想","其他"};
     SharedPreferences prefs;
@@ -149,7 +152,7 @@ public final class Grove extends Application {
         prefs.edit().putBoolean("active",false).remove("sessionApps").remove("watching").remove("sessionReminder")
             .remove("permitted").remove("locked").putString("result",rest&&!automatic?"":message)
             .putBoolean("won",!rest&&ok).putBoolean("rested",rest)
-            .putInt("last",e.seconds).putString("memo","").commit();
+            .putLong("resultStart",e.start).putInt("last",e.seconds).putString("memo","").commit();
         schedule();
         stopService(new Intent(this,TimerService.class));
         if(automatic)TimerService.alert(this,message);

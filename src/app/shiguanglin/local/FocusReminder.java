@@ -87,7 +87,7 @@ final class FocusReminder {
         if(!compact){
             ImageView tree=new ImageView(c);
             if(app.art==null)app.art=new Art(app);
-            tree.setImageBitmap(app.art.trees[s.species]);
+            tree.setImageBitmap(app.art.thumbnail(s.species));
             tree.setScaleType(ImageView.ScaleType.FIT_CENTER);row(panel,tree,116,14);
         }
         row(panel,label(c,"当前应用不在白名单",21,Kit.INK,true),WRAP_CONTENT,16);
