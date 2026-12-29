@@ -3,12 +3,12 @@
 </p>
 
 <p align="center">
-  <strong>一款把专注时间画成森林的 Android 计时器</strong><br>
-  Android 8.0 及以上 · 离线专注 · 无广告 · 自愿参榜
+  <strong>一款把专注时间画成森林的计时器</strong><br>
+  Android 8.0 及以上 · iPhone 测试版 · 离线专注 · 无广告 · 自愿参榜
 </p>
 
 <p align="center">
-  <a href="https://github.com/Napart7/ShiguangLin/releases/latest/download/ShiguangLin.apk"><strong>下载已发布的最新 APK</strong></a>
+  <a href="https://github.com/Napart7/ShiguangLin/releases/latest/download/ShiguangLin.apk"><strong>下载安卓 APK</strong></a>
   &nbsp; · &nbsp;
   <a href="https://github.com/Napart7/ShiguangLin/releases">选择版本</a>
   &nbsp; · &nbsp;
@@ -18,6 +18,14 @@
 </p>
 
 ---
+
+## iPhone 测试版
+
+[用 Safari 直接打开](https://napart7.github.io/ShiguangLin/) · [下载未签名 IPA](https://github.com/Napart7/ShiguangLin/releases/download/iphone-v1.7.0/ShiguangLin-iPhone-1.7.0-Unsigned.ipa) · [安装和数据迁移说明](docs/IOS.md)
+
+iOS 16 及以上可用 Sideloadly 或 AltStore Classic 个人签名安装。也可以在 Safari 分享菜单中选择“添加到主屏幕”。时光林支持专注计时、20 种树、四季林地、统计、离线环境音、安卓备份导入导出和同一套云端排行榜。iOS 上需要手动使用系统“引导式访问”限制切换应用，不支持安卓的悬浮拦截及白名单。
+
+以下为安卓版本说明。iPhone 测试版单独发布，安卓的检查更新仍获取最新正式版。
 
 ## 1.7 · 多线路更新
 
