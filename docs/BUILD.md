@@ -55,6 +55,12 @@ java -cp build\tests app.shiguanglin.local.ReleaseVersionTest
 java -cp build\tests app.shiguanglin.local.ForestScoreTest
 ```
 
+## 1.7.1 严格专注切换应用
+
+- 正常轮询会重读上次检查前 1.5 秒的事件，约每 3 秒补查最近 60 秒的延迟事件。轮询中断后补查整个空档。进程重建或授权恢复后，时光林会从本次专注的开始时间查起。已识别前台应用后，只需从它进入前台的时间起核对后续变化，最终只按最新状态决定是否显示提示。
+- 将 [UsageGateTest](../tests/android/UsageGateTest.java) 加入下方 Robolectric 测试，在 JUnitCore 命令中追加 `app.shiguanglin.local.UsageGateTest`。测试使用可控时间模拟长时间停留、连续切换、事件晚到与乱序、后台中断、应用识别重试、权限恢复、锁屏和计时结束。
+- 在 Android 14 专用模拟器上从 1.7 覆盖安装，原倒计时和白名单均保留。白名单时钟停留超过两分钟后切到通讯录，确认提示出现。另在时钟页面挂起时光林进程，切到通讯录并等候 85 秒，恢复进程后确认补弹。测试还覆盖了使用情况访问权限恢复、在日历和时钟之间切换、系统设置放行、锁屏和解锁、返回计时页，以及倒计时自然结束后撤窗和种树。
+
 <a id="update-relays"></a>
 
 ## 1.7 多线路更新

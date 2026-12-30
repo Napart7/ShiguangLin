@@ -17,7 +17,8 @@ import java.util.Set;
 /** Only observe app changes during a user-started strict timer in the background. */
 final class UsageGate {
     private final Context context;
-    private long lastPoll;
+    private static final long OVERLAP_MS=1500, RECHECK_MS=3000, HISTORY_MS=60000;
+    private long lastPoll,lastRecheck,lastResume;
     private boolean ordinary;
     private String foreground;
     private final Set<String> systemSurfaces=new HashSet<>();
@@ -64,31 +65,42 @@ final class UsageGate {
         }catch(RuntimeException unavailable){return false;}
     }
     void reset(){
-        foreground=null;lastPoll=0;ordinary=false;systemSurfaces.clear();
+        foreground=null;lastPoll=lastRecheck=lastResume=0;ordinary=false;systemSurfaces.clear();
     }
-    boolean poll(Session s){
+    boolean poll(Session s){return poll(s,System.currentTimeMillis());}
+    boolean poll(Session s,long wall){
         if(asleep())return false;
         if(!ready(context)){reset();return false;}
-        long wall=System.currentTimeMillis();
-        // Replay a small overlap so late events and multiple transitions at the same
-        // millisecond are resolved together. Never show intermediate app switches.
-        long from=lastPoll==0 || lastPoll>wall ? wall-8000 : Math.max(lastPoll-1500,wall-60000);
-        String next=lastPoll>wall?null:foreground;
+        if(wall<lastPoll)reset();
+        // Keep the fast path short. Periodically recheck late events even when
+        // nothing appears to change, including while an allowed app is open.
+        boolean recheck=lastPoll==0 || wall-lastRecheck>=RECHECK_MS;
+        long from=lastPoll==0?s.start:lastPoll-OVERLAP_MS;
+        if(recheck)from=Math.min(from,wall-HISTORY_MS);
+        // A service restart has no cursor. A suspended service must cover the
+        // entire gap since its last successful read, however long that was.
+        from=Math.max(s.start,Math.max(lastResume,from));
+        if(from>wall)return false;
+        String next=foreground;
         try{
             UsageEvents events=context.getSystemService(UsageStatsManager.class)
-                .queryEvents(Math.max(s.start,from),wall+1);
+                .queryEvents(from,wall+1);
             if(events==null){reset();return false;}
             UsageEvents.Event e=new UsageEvents.Event();
             while(events.hasNextEvent()){
                 events.getNextEvent(e);
                 String pkg=e.getPackageName();
                 if(pkg==null)continue;
-                if(e.getEventType()==UsageEvents.Event.MOVE_TO_FOREGROUND)next=pkg;
-                else if(e.getEventType()==UsageEvents.Event.MOVE_TO_BACKGROUND && pkg.equals(next))next=null;
+                if(e.getEventType()==UsageEvents.Event.MOVE_TO_FOREGROUND){
+                    // Replay ties in order. A late pause of the previous app must
+                    // not exclude a delayed resume that occurred just before it.
+                    next=pkg;lastResume=e.getTimeStamp();
+                }else if(e.getEventType()==UsageEvents.Event.MOVE_TO_BACKGROUND && pkg.equals(next))next=null;
             }
             lastPoll=wall;
+            if(recheck)lastRecheck=wall;
         }catch(SecurityException|IllegalArgumentException denied){reset();return false;}
-        if(!java.util.Objects.equals(foreground,next)){
+        if(!java.util.Objects.equals(foreground,next) || (recheck && !ordinary)){
             foreground=next;
             ordinary=next!=null && !context.getPackageName().equals(next) &&
                 !s.allowed.contains(next) && ordinaryApp(next);
