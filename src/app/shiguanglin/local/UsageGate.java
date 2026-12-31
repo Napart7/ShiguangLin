@@ -5,8 +5,10 @@ import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.os.Build;
 import android.os.PowerManager;
 import android.os.Process;
 import android.provider.Settings;
@@ -20,12 +22,16 @@ final class UsageGate {
     private final Context context;
     private static final long OVERLAP_MS=1500, RECHECK_MS=3000, HISTORY_MS=60000;
     private static final long DEEP_RECHECK_MS=9000, DEEP_HISTORY_MS=300000;
-    private static final long TRANSITION_MS=5000, SPLIT_RESUME_MS=250;
+    private static final long TRANSITION_MS=15000, SPLIT_RESUME_MS=250;
+    private static final long EMPTY_GRACE_MS=1000, RECOVERY_MS=900000;
+    private long missingSince,unresolvedAt;
+    private boolean filteredQueryFailed;
     private long lastPoll,lastRecheck,lastDeepCheck,lastResume;
     private Screen current,allowedPane;
     private boolean ordinary;
-    private String foreground;
+    private Screen classified;
     private final Set<String> systemSurfaces=new HashSet<>();
+    private final Set<String> protectedPages=new HashSet<>();
     UsageGate(Context context){this.context=context;}
     static boolean granted(Context c){
         AppOpsManager ops=c.getSystemService(AppOpsManager.class);
@@ -40,14 +46,29 @@ final class UsageGate {
                 || context.getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
     // Never put a reminder over system navigation, access controls or the phone.
-    private boolean ordinaryApp(String pkg){
+    private void protect(ResolveInfo info){
+        if(info.activityInfo==null)return;
+        String pkg=info.activityInfo.packageName;
+        ApplicationInfo app=info.activityInfo.applicationInfo;
+        if(app!=null && (app.flags & (ApplicationInfo.FLAG_SYSTEM|ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0)
+            systemSurfaces.add(pkg);
+        // A regular app may also offer a home activity. Protect that entry point
+        // without silently exempting every unrelated activity in the app.
+        protectedPages.add(pkg+"/"+info.activityInfo.name);
+        if(info.activityInfo.targetActivity!=null)
+            protectedPages.add(pkg+"/"+info.activityInfo.targetActivity);
+        protectedPages.add(pkg+"/");
+    }
+    private boolean ordinaryApp(Screen screen){
+        String pkg=screen.pkg;
         PackageManager pm=context.getPackageManager();
         try{
             if(systemSurfaces.isEmpty()){
                 Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-                for(ResolveInfo r:pm.queryIntentActivities(home,0))systemSurfaces.add(r.activityInfo.packageName);
-                for(ResolveInfo r:pm.queryIntentActivities(new Intent(Settings.ACTION_SETTINGS),0))
-                    systemSurfaces.add(r.activityInfo.packageName);
+                ResolveInfo launcher=pm.resolveActivity(home,PackageManager.MATCH_DEFAULT_ONLY);
+                if(launcher!=null && launcher.activityInfo!=null)systemSurfaces.add(launcher.activityInfo.packageName);
+                for(ResolveInfo r:pm.queryIntentActivities(home,0))protect(r);
+                for(ResolveInfo r:pm.queryIntentActivities(new Intent(Settings.ACTION_SETTINGS),0))protect(r);
                 systemSurfaces.add("com.android.permissioncontroller");
                 systemSurfaces.add("com.google.android.permissioncontroller");
                 systemSurfaces.add("com.android.systemui");
@@ -65,8 +86,14 @@ final class UsageGate {
                 TelecomManager calls=context.getSystemService(TelecomManager.class);
                 if(calls!=null)systemSurfaces.add(calls.getDefaultDialerPackage());
             }
-            return !systemSurfaces.contains(pkg) && pm.getLaunchIntentForPackage(pkg)!=null;
-        }catch(RuntimeException unavailable){return false;}
+            String page=screen.name==null?"":screen.name;
+            if(page.startsWith("."))page=pkg+page;
+            return !systemSurfaces.contains(pkg) && !protectedPages.contains(pkg+"/"+page)
+                && pm.getLaunchIntentForPackage(pkg)!=null;
+        }catch(RuntimeException unavailable){
+            // A partial list must never be reused after a failed package lookup.
+            systemSurfaces.clear();protectedPages.clear();return false;
+        }
     }
     // UsageEvents exposes activity names but no public instance ID. A pause
     // belongs to its own page. Pair a trailing stop with that pause before
@@ -89,26 +116,30 @@ final class UsageGate {
         if(current==null || s.allowed.contains(current.pkg) || !s.allowed.contains(next.pkg)
                 || context.getPackageName().equals(next.pkg))return false;
         boolean paired=allowedPane!=null && allowedPane.pkg.equals(next.pkg);
-        if(paired && next.at-allowedPane.at<=SPLIT_RESUME_MS)return true;
+        if(paired && next.at-allowedPane.at<=SPLIT_RESUME_MS)return ordinaryApp(next);
         for(Screen prior:pauses){
             if(!prior.pkg.equals(next.pkg) || next.at-prior.at>SPLIT_RESUME_MS)continue;
             // An allowlisted settings or dialer activity is still a protected surface.
-            if(paired || prior.at<=current.at)return ordinaryApp(next.pkg);
+            if(paired || prior.at<=current.at)return ordinaryApp(next);
         }
         return false;
     }
-    private void read(UsageEvents events,Session s,long from){
+    private boolean read(UsageEvents events,Session s,long from){
         // Rebuild a transition as a unit on every overlapping read. Once it
         // ages out, retain just the active pages, never a log of past apps.
-        if(from<=lastResume){current=allowedPane=null;lastResume=0;}
+        boolean received=false;
         ArrayDeque<Screen> pauses=new ArrayDeque<>();
         UsageEvents.Event e=new UsageEvents.Event();
         while(events.hasNextEvent()){
-            events.getNextEvent(e);
-            if(e.getPackageName()==null)continue;
+            if(!events.getNextEvent(e))break;
+            int type=e.getEventType();
+            if(e.getPackageName()==null || (type!=UsageEvents.Event.ACTIVITY_RESUMED &&
+                    type!=UsageEvents.Event.ACTIVITY_PAUSED && type!=UsageEvents.Event.ACTIVITY_STOPPED))continue;
+            if(!received && from<=lastResume){current=allowedPane=null;lastResume=0;}
+            received=true;
             long at=e.getTimeStamp();
             while(!pauses.isEmpty() && at-pauses.peek().at>TRANSITION_MS)pauses.remove();
-            switch(e.getEventType()){
+            switch(type){
                 case UsageEvents.Event.ACTIVITY_RESUMED:
                     Screen next=new Screen(e);
                     if(layoutResume(next,pauses,s)){
@@ -116,7 +147,7 @@ final class UsageGate {
                         // Rotating or recreating the allowed side cannot dismiss it.
                         allowedPane=next;
                     }else{
-                        current=next;allowedPane=null;lastResume=at;
+                        current=next;allowedPane=null;lastResume=at;unresolvedAt=0;
                     }
                     break;
                 case UsageEvents.Event.ACTIVITY_PAUSED:
@@ -131,18 +162,47 @@ final class UsageGate {
                     break;
             }
         }
+        return received;
     }
     private void dismiss(UsageEvents.Event e){
-        if(current!=null && current.matches(e))current=allowedPane=null;
+        if(current!=null && current.matches(e)){
+            unresolvedAt=e.getTimeStamp();current=allowedPane=null;
+        }
     }
     void reset(){
-        current=allowedPane=null;foreground=null;lastPoll=lastRecheck=lastDeepCheck=lastResume=0;
-        ordinary=false;systemSurfaces.clear();
+        current=allowedPane=classified=null;lastPoll=lastRecheck=lastDeepCheck=lastResume=0;
+        missingSince=unresolvedAt=0;ordinary=false;systemSurfaces.clear();protectedPages.clear();
     }
-    boolean poll(Session s){return poll(s,System.currentTimeMillis());}
+    // API 35+ can filter in the system process. On older builds, or when a
+    // vendor rejects the filtered query, use the original public API.
+    private static final class ActivityQuery {
+        static UsageEvents get(UsageStatsManager manager,long from,long end){
+            return manager.queryEvents(new android.app.usage.UsageEventsQuery.Builder(from,end)
+                .setEventTypes(UsageEvents.Event.ACTIVITY_RESUMED,UsageEvents.Event.ACTIVITY_PAUSED,
+                    UsageEvents.Event.ACTIVITY_STOPPED).build());
+        }
+    }
+    private UsageEvents query(long from,long end,boolean verifyEmpty){
+        UsageStatsManager manager=context.getSystemService(UsageStatsManager.class);
+        if(manager==null)return null;
+        if(Build.VERSION.SDK_INT>=35 && !filteredQueryFailed){
+            try{
+                UsageEvents filtered=ActivityQuery.get(manager,from,end);
+                if(filtered!=null && (filtered.hasNextEvent() || !verifyEmpty))return filtered;
+            }
+            catch(SecurityException denied){throw denied;}
+            catch(RuntimeException unsupported){filteredQueryFailed=true;}
+        }
+        return manager.queryEvents(from,end);
+    }
     boolean poll(Session s,long wall){
-        if(asleep())return false;
-        if(!ready(context)){reset();return false;}
+        if(asleep()){reset();return false;}
+        return pollAwake(s,wall);
+    }
+    boolean pollAwake(Session s,long wall){
+        if(!s.watching || !s.strict() || s.paused || Grove.now()>=s.deadline() || !ready(context)){
+            reset();return false;
+        }
         if(wall<lastPoll)reset();
         long now=Grove.now();
         // An adjusted clock can place the stored start in the future. Keep
@@ -153,24 +213,40 @@ final class UsageGate {
         boolean recheck=deep || wall-lastRecheck>=RECHECK_MS;
         long from=lastPoll==0?start:lastPoll-OVERLAP_MS;
         if(recheck)from=Math.min(from,wall-(deep?DEEP_HISTORY_MS:HISTORY_MS));
+        // A pause without a successor is a gap, not an app identity. Revisit
+        // that specific transition on the slow pass if delivery was delayed.
+        if(deep && unresolvedAt>0 && wall-unresolvedAt<=RECOVERY_MS)
+            from=Math.min(from,unresolvedAt-TRANSITION_MS);
         // Include the pause preceding the newest resume on partial replays.
         // Never shorten an unread polling gap, even after a long suspension.
-        if(from<=lastResume+TRANSITION_MS)from=lastResume-TRANSITION_MS;
+        if(from<=lastResume+TRANSITION_MS)from=Math.min(from,lastResume-TRANSITION_MS);
         from=Math.max(start,from);
         try{
-            UsageEvents events=context.getSystemService(UsageStatsManager.class).queryEvents(from,wall+1);
-            if(events==null){reset();return false;}
-            read(events,s,from);
+            UsageEvents events=query(from,wall+1,recheck || from<=lastResume);
+            // An empty incremental query is normal. An empty replay that ought
+            // to contain our anchor is not. Retry without moving the cursor.
+            boolean replay=from<=lastResume;
+            if(events==null || (!read(events,s,from) && replay)){
+                if(missingSince==0)missingSince=wall;
+                if(wall-missingSince>=EMPTY_GRACE_MS || wall-lastPoll>OVERLAP_MS){
+                    reset();return false;
+                }
+                return s.blocks(current==null?null:current.pkg,ordinary,Grove.now());
+            }
+            missingSince=0;
             lastPoll=wall;
             if(recheck)lastRecheck=wall;
             if(deep)lastDeepCheck=wall;
-        }catch(SecurityException|IllegalArgumentException denied){reset();return false;}
-        String next=current==null?null:current.pkg;
-        if(!java.util.Objects.equals(foreground,next) || (recheck && !ordinary)){
-            foreground=next;
-            ordinary=next!=null && !context.getPackageName().equals(next) &&
-                !s.allowed.contains(next) && ordinaryApp(next);
+        }catch(SecurityException|IllegalArgumentException|IllegalStateException unavailable){
+            reset();return false;
         }
-        return s.blocks(foreground,ordinary,Grove.now());
+        String next=current==null?null:current.pkg;
+        if(current==null || classified==null || !classified.pkg.equals(next) ||
+                !java.util.Objects.equals(classified.name,current.name) || (recheck && !ordinary)){
+            classified=current;
+            ordinary=next!=null && !context.getPackageName().equals(next) &&
+                !s.allowed.contains(next) && ordinaryApp(current);
+        }
+        return s.blocks(next,ordinary,Grove.now());
     }
 }

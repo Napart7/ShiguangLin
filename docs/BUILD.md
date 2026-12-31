@@ -55,6 +55,60 @@ java -cp build\tests app.shiguanglin.local.ReleaseVersionTest
 java -cp build\tests app.shiguanglin.local.ForestScoreTest
 ```
 
+<a id="android-tests"></a>
+
+## 运行完整 Android 回归测试
+
+[测试脚本](../tests/Run-Android.ps1) 会生成本次测试所需的 `R.java`，分别编译应用与测试，每轮重新运行 `tests` 和 `tests/android` 下的 `*Test.java`。失败即停止，测试不需要签名或连接手机。
+
+准备 JDK 21、上述 Android SDK 和本地测试依赖。默认从 `build/robo` 读取下列两个目录。可用 `-Robolectric` 指向已准备好的其他目录。
+
+- `libs` 放置 `junit:junit:4.13.2`、`org.robolectric:robolectric:4.14.1` 及其运行时依赖。可用 Maven Central 和 Google Maven 解析依赖。AndroidX 的 AAR 可以直接放入，脚本会提取其中的 `classes.jar`。
+- `sdk` 放置 `org.robolectric:android-all-instrumented:15-robolectric-12650502-i7` 对应的 `android-all-instrumented-15-robolectric-12650502-i7.jar`。
+
+在项目根目录下运行三轮离线测试。
+
+```powershell
+.\tests\Run-Android.ps1 -Rounds 3
+```
+
+<a id="strict-173"></a>
+
+## 1.7.3 计时服务恢复与白名单切换
+
+### 怎样复现
+
+在 Android 17 模拟器上安装 1.7.2，选 A、C 两个白名单测试应用，把 B 留在名单外。开启严格正计时，先在 A 停留 65 秒，再进 B。普通切换能正常显示提示。
+
+随后在专用模拟器里模拟进程回收。时光林仍在前台时暂挂它的进程，打开 A，在时光林处理暂停回调之前终止原进程。等 Android 重新启动前台计时服务，再进入 B 的详情页。两轮测试都能看到 B 已进入前台，计时服务也在运行，但 B 仍能接收点击。旧版恢复了写在磁盘上的 `watching=false`，之后每次计时都跳过了检查。
+
+![Android 17 模拟进程回收后，旧版可操作名单外应用，新版显示返回提示和拦截自检](images/strict-1.7.3.png)
+
+### 代码与测试
+
+- [Grove](../src/app/shiguanglin/local/Grove.java) 只在内存里跟踪当前可交互的时光林窗口。新窗口接手后，旧窗口迟到的停止事件不会改变它的状态。[TimerService](../src/app/shiguanglin/local/TimerService.java) 在启动和每次计时检查时重新判断是否需要监督，切换应用无需同步写入监督开关。
+- [UsageGate](../src/app/shiguanglin/local/UsageGate.java) 在 Android 15 及以上优先让系统筛选页面事件，保留旧版查询作为兼容路径。查询短暂为空时重试，配对同一页面的暂停和停止事件，遇到只有暂停、没有后续页面的情况再向前补查。通知互动和最近使用时间都不能单独证明应用在前台。
+- [FocusReminder](../src/app/shiguanglin/local/FocusReminder.java) 区分本地视图不可见和系统隐藏窗口。系统限制悬浮窗时等待 Android 恢复显示，授权失效或锁屏时撤窗。默认桌面、通话、系统设置和权限界面仍放行。
+- [FocusLifecycleTest](../tests/android/FocusLifecycleTest.java)、[UsageGateTest](../tests/android/UsageGateTest.java) 和 [FocusHealthTest](../tests/android/FocusHealthTest.java) 与其余测试一起在 JDK 21、Robolectric 4.14.1、API 35 下运行。三轮各通过 78 项 Android 测试和 6 组纯 Java 测试。选出可在两个版本运行的同一组 52 项严格专注测试，旧版三轮各有 18 项失败，新版三轮全部通过。其中多项检查同一问题的不同表现。
+
+### 签名包复测
+
+在 AOSP x86_64 模拟器上用系统窗口焦点、屏幕截图和关键页面的按钮文字交叉检查。名单外应用在下层时，提示窗要获得焦点，点「返回时光林」要回到原计时页。按返回键或点击空白不应关掉提示。
+
+| 系统 | 验证结果 |
+| --- | --- |
+| Android 15、16 和 17 | 模拟进程回收后，计时服务重启。A 放行，进入 B 的详情页后出现提示，自检中的识别和获得焦点次数各增加一次。普通切换、快速往返、分屏、撤销与恢复使用情况访问、锁屏与解锁、桌面和系统设置均按预期处理。 |
+| Android 15 和 16 | 从 1.7.2 覆盖安装，原计时和两个白名单应用保留。C 停留 65 秒后直达 B 的详情页，提示可见。 |
+| Android 17 | 计时服务重启后在 A 等待 65 秒，切到 B 出现提示。另测了画中画和连续两轮分屏。 |
+| Android 17 · 从计时页启动应用 | 点「打开白名单应用」进入 A，打开详情并重建页面，切到 C 停留 125 秒，再从 C 打开 B。全屏提示出现，点击按钮可返回原计时。 |
+| Android 17 · 倒计时结束 | 开始 1 分钟倒计时，从 A 切到 B，在提示页等到结束。提示自动撤下，前台服务停止，回到时光林可以看到专注完成和种树结果。 |
+
+### 在自己的手机上排查
+
+如果漏拦，请在本次专注结束前回到计时页，点 **拦截自检**。先看计时服务是否运行、两项权限是否就绪，再对比切换前后的次数。识别次数没变时，检查后台限制和系统是否报告了页面切换。识别次数增加但获得焦点次数没变时，检查系统是否允许该页面显示悬浮窗。自检只在内存里保留本次启动或恢复后的计数和最长检查间隔，结束专注后清零。
+
+模拟器结果不能覆盖各厂商的后台策略。系统未重启服务、未提供前台事件或禁止悬浮窗时，应用仍可能无法显示提示。反馈时请附机型、系统版本、切换路径和自检截图，避免包含私人内容。
+
 <a id="strict-172"></a>
 
 ## 1.7.2 白名单切换与分屏

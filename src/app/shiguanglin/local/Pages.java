@@ -311,6 +311,28 @@ abstract class Pages extends Kit {
         if(!UsageGate.ready(this)){supervision(mode);return;}
         if(g.s==null)g.begin(mode);else g.toggle();
     }
+    void showFocusHealth(){
+        if(g.s==null || !g.s.strict())return;
+        FocusHealth health=g.health;
+        LinearLayout panel=sheet("拦截自检");
+        LinearLayout checks=box(true);checks.setBackground(bg(WHITE,18));
+        item(checks,"计时服务",health.restored?"已从保存的专注恢复":"本次专注",g.timerRunning?"运行中":"未运行",null);
+        item(checks,"严格模式权限","使用情况访问和悬浮窗",supervisionState(),()->supervision(0));
+        item(checks,"识别到名单外应用","连续停留只计一次",health.attempts+" 次",null);
+        item(checks,"提示窗获得焦点","系统把操作交给提示窗",health.focused+" 次",null);
+        add(panel,checks,MATCH,WRAP);gap(panel,12);
+        String advice;
+        if(!g.timerRunning)advice="计时服务未运行。请点下方按钮恢复监督。";
+        else if(health.longestGap>=5000)advice="两次后台检查最长相隔 "+health.longestGap/1000+" 秒。请在系统应用设置中检查时光林的后台和电池限制。";
+        else if(health.attempts>health.focused)advice="有提示窗未获得焦点。请检查悬浮窗权限。部分敏感页面会由系统隐藏悬浮窗。";
+        else advice="试着从白名单切到名单外的普通应用，再返回这里查看次数。桌面、设置、通话和锁屏会放行。";
+        add(panel,txt(advice,14,INK,false),MATCH,WRAP);gap(panel,9);
+        add(panel,txt("数据从本次启动或恢复计时起算，仅保留在内存中，不记录应用名称。",13,GREY,false),MATCH,WRAP);gap(panel,16);
+        if(!g.timerRunning){
+            add(panel,button("恢复监督",true,()->{close();g.refreshService();}),MATCH,48);gap(panel,8);
+        }
+        add(panel,button("返回计时",g.timerRunning,this::close),MATCH,48);show(panel);
+    }
     void launchAllowed(){
         LinearLayout l=sheet("专注期间可用");
         android.content.pm.PackageManager pm=getPackageManager();

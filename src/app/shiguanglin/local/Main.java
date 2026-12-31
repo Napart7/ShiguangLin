@@ -14,7 +14,9 @@ public final class Main extends Pages {
     TextView timer;
     int minutes,tab;
     boolean up,visible;
-    private boolean topResumed;
+    private boolean topResumed,resumed;
+    private final Object windowOwner=new Object();
+    private final Runnable refreshListener=this::refresh;
     long lastDay;
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -29,23 +31,18 @@ public final class Main extends Pages {
         b.putInt("page",page);
         b.putInt("tab",tab);b.putInt("period",period);b.putInt("offset",offset);super.onSaveInstanceState(b);
     }
-    // On Android 10+ another window can become interactive without pausing Main.
-    private boolean waitingForTop(){
-        return Build.VERSION.SDK_INT>=29 && !topResumed && isInMultiWindowMode() &&
-            g.s!=null && g.s.strict() && !g.s.paused;
-    }
     @Override protected void onStart(){
         super.onStart();visible=true;
-        if(waitingForTop()){
-            // A restored session still needs its timer service even in the second pane.
-            g.foreground(false);
-            if(g.s!=null){g.schedule();g.refreshService();}
-        }else g.foreground(true);
-        g.listener=this::refresh;refresh();g.handler.post(tick);
+        // STARTED may be under another activity. Only an interactive resume
+        // can disarm the watcher. Schedule once for this visible lifetime.
+        if(g.s!=null && !g.check()){
+            g.syncWatching();g.schedule();g.refreshService();
+        }
+        g.listener=refreshListener;refresh();g.handler.post(tick);
     }
     @Override protected void onResume(){
-        super.onResume();
-        if(g.s!=null && g.s.watching && !waitingForTop())g.foreground(true);
+        super.onResume();resumed=true;
+        g.foreground(windowOwner,Build.VERSION.SDK_INT<29 || topResumed || hasWindowFocus());
         if(g.s!=null && g.s.strict() && visible)refresh();
         if(permissionReturn>=0){
             int mode=permissionReturn;permissionReturn=-1;supervision(mode);
@@ -54,19 +51,22 @@ public final class Main extends Pages {
     @Override public void onTopResumedActivityChanged(boolean isTop){
         if(Build.VERSION.SDK_INT>=29)super.onTopResumedActivityChanged(isTop);
         topResumed=isTop;
-        if(!visible || isChangingConfigurations() || g.s==null || !g.s.strict() || g.s.paused)return;
-        // onResume/onPause can report the same transition. Preserve the gate cursor on repeats.
-        if(g.s.watching==isTop)g.foreground(isTop);
+        if(resumed)g.foreground(windowOwner,isTop);
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(!resumed || (!focused && dialog!=null && dialog.isShowing()))return;
+        g.foreground(windowOwner,focused);
     }
     @Override protected void onPause(){
-        topResumed=false;
-        // Start looking for a new app before Android finishes its transition animation.
-        if(!isChangingConfigurations() && g.s!=null && g.s.strict())g.foreground(false);
+        resumed=topResumed=false;
+        g.foreground(windowOwner,false);
         super.onPause();
     }
     @Override protected void onStop(){
-        visible=false;g.handler.removeCallbacks(tick);g.listener=null;
-        if(!isChangingConfigurations())g.foreground(false);
+        visible=false;g.handler.removeCallbacks(tick);
+        if(g.listener==refreshListener)g.listener=null;
+        g.foreground(windowOwner,false);
         super.onStop();
     }
     @Override protected void onDestroy(){close();super.onDestroy();}
@@ -274,8 +274,8 @@ public final class Main extends Pages {
                     add(controls,allowed,MATCH,46);gap(controls,6);
                 }
                 boolean ready=UsageGate.ready(this);
-                TextView status=center(ready?"白名单外应用全屏拦截 · 锁屏可继续":"拦截权限已失效，点此重新授权",13,ready?GREY:RED,false);
-                if(!ready)tap(status,0,18,()->supervision(0));
+                TextView status=center(ready?"名单外全屏拦截  ·  拦截自检  ›":"拦截权限已失效，点此重新授权",13,ready?GREEN:RED,false);
+                tap(status,0,18,()->{if(UsageGate.ready(this))showFocusHealth();else supervision(0);});
                 add(controls,status,MATCH,40);
             }
             LinearLayout buttons=box(false);

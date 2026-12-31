@@ -36,8 +36,8 @@ public final class TimerService extends Service {
     private final Runnable tick=new Runnable(){
         public void run(){
             if(g.s==null || g.s.paused || g.check()){stopSelf();return;}
-            if(g.s.watching)g.watch();
-            int interval=g.s.watching && !g.gate.asleep()?220:750;
+            g.syncWatching();
+            int interval=g.s.watching && g.watch()?220:750;
             g.handler.postDelayed(this,Math.min(interval,Math.max(10,g.s.deadline()-Grove.now())));
             // The service is already in the foreground. Refresh its text without
             // asking Android to start it again from the background.
@@ -62,8 +62,13 @@ public final class TimerService extends Service {
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
         Session s=g.s;
-        startForeground(1,progress(s));
+        try{startForeground(1,progress(s));}
+        catch(IllegalStateException|SecurityException denied){
+            stopSelf();g.notifyView();return START_NOT_STICKY;
+        }
         if(s==null || s.paused || g.check()){stopSelf();return START_NOT_STICKY;}
+        g.timerRunning=true;
+        g.syncWatching();
         sound(s.mode==Session.BREAK?0:g.prefs.getInt("sound",0));
         g.handler.removeCallbacks(tick);
         g.handler.post(tick);
@@ -91,6 +96,7 @@ public final class TimerService extends Service {
         }catch(RuntimeException ex){sound(0);}
     }
     @Override public void onDestroy(){
+        g.timerRunning=false;g.health.suspend();
         g.handler.removeCallbacks(tick);g.reminder.hide();sound(0);
         stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }

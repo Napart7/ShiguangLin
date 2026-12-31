@@ -293,4 +293,136 @@ public class UsageGateTest {
             gate.reset();assertFalse(safe,gate.poll(timer,wall()));
         }
     }
+    private void dwell(){
+        for(int i=0;i<850;i++){advance(220);assertFalse(gate.poll(timer,wall()));}
+    }
+    private void requirePrompt(int checks){
+        for(int i=0;i<checks;i++){advance(220);if(gate.poll(timer,wall()))return;}
+        fail("No reminder after "+(checks*220)+" ms");
+    }
+    private void addSurface(String pkg,String name,String action,String category){
+        ComponentName item=new ComponentName(pkg,pkg+"."+name);
+        shadowOf(context.getPackageManager()).addActivityIfNotPresent(item).exported=true;
+        IntentFilter filter=new IntentFilter(action);
+        if(category!=null)filter.addCategory(category);
+        if(!Intent.CATEGORY_HOME.equals(category) || name.equals("DefaultHome"))
+            filter.addCategory(Intent.CATEGORY_DEFAULT);
+        shadowOf(context.getPackageManager()).addIntentFilterForActivity(item,filter);
+        Intent probe=new Intent(action);
+        if(category!=null)probe.addCategory(category);
+        assertTrue(context.getPackageManager().queryIntentActivities(probe,0).stream().anyMatch(r->r.activityInfo.packageName.equals(pkg)));
+    }
+    @Test public void regularAppWithOptionalLauncherIsStillRegular(){
+        addSurface(GAME,"OtherHome",Intent.ACTION_MAIN,Intent.CATEGORY_HOME);
+        dwell();open(GAME);requirePrompt(60);
+    }
+    @Test public void regularAppWithSettingsHandlerIsStillRegular(){
+        addSurface(GAME,"Settings",android.provider.Settings.ACTION_SETTINGS,null);
+        dwell();open(GAME);requirePrompt(60);
+    }
+    @Test public void transientEmptyQueryAfterValidResume(){
+        dwell();open(GAME);assertTrue(gate.poll(timer,wall()));
+        ShadowUsageStatsManager.reset();
+        advance(220);assertTrue("one empty snapshot erased most recent valid resume",gate.poll(timer,wall()));
+        open("com.android.settings");assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void resumeArrivedAfterFiveMinutes(){
+        dwell();long at=wall()+100;
+        event(READER,"Main",at-15,ACTIVITY_PAUSED);
+        for(int i=0;i<1450;i++){advance(220);assertFalse(gate.poll(timer,wall()));}
+        event(GAME,"Main",at,ACTIVITY_RESUMED);requirePrompt(120);
+    }
+    @Test public void launchedAfterVerySlowStop(){
+        dwell();open(GAME);assertTrue(gate.poll(timer,wall()));
+        event(GAME,"Main",wall()+20,ACTIVITY_PAUSED);
+        event(READER,"Main",wall()+90,ACTIVITY_RESUMED);
+        advance(220);assertFalse(gate.poll(timer,wall()));
+        for(int i=0;i<27;i++){advance(220);assertFalse(gate.poll(timer,wall()));}
+        event(READER,"Main",wall()+50,ACTIVITY_PAUSED);
+        event(GAME,"Main",wall()+75,ACTIVITY_RESUMED);
+        event(GAME,"Main",wall()+90,ACTIVITY_STOPPED);
+        requirePrompt(60);
+    }
+    private void addStats(String pkg,long used){
+        usage.addUsageStats(UsageStatsManager.INTERVAL_DAILY,ShadowUsageStatsManager.UsageStatsBuilder.newBuilder()
+            .setPackageName(pkg).setFirstTimeStamp(timer.start-5000).setLastTimeStamp(used+1)
+            .setLastTimeUsed(used).setTotalTimeInForeground(6000).build());
+    }
+    @Test public void missingResumeWithOnlyStatsDoesNotMisclassifyProtectedTransition(){
+        dwell();long at=wall()+100;
+        event(READER,"Main",at-50,ACTIVITY_PAUSED);
+        event("com.android.settings","Main",at+20,ACTIVITY_RESUMED);
+        addStats(READER,at-50);addStats(GAME,at+300);
+        for(int i=0;i<60;i++){advance(220);assertFalse(gate.poll(timer,wall()));}
+    }
+    @Test public void staleInteractionDoesNotOutrankNewerAllowedResume(){
+        dwell();long at=wall()+100;
+        event(READER,"Main",at-50,ACTIVITY_PAUSED);
+        event(GAME,null,at,android.app.usage.UsageEvents.Event.USER_INTERACTION);
+        event(NOTES,"Main",at+10,ACTIVITY_RESUMED);
+        addStats(READER,at-50);addStats(GAME,at);
+        for(int i=0;i<60;i++){advance(220);assertFalse(gate.poll(timer,wall()));}
+    }
+    @Test public void packageOnOtherProfileIsNotAssumedLocal(){
+        dwell();String other="test.work.only";
+        assertNull(context.getPackageManager().getLaunchIntentForPackage(other));
+        open(other);for(int i=0;i<60;i++){advance(220);assertFalse(gate.poll(timer,wall()));}
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+    }
+    @Test public void protectTheActualHomePageButNotUnrelatedScreensInTheSamePackage(){
+        addSurface(GAME,"OtherHome",Intent.ACTION_MAIN,Intent.CATEGORY_HOME);
+        event(GAME,GAME+".OtherHome",wall()+50,ACTIVITY_RESUMED);
+        advance(220);assertFalse(gate.poll(timer,wall()));
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+        event(GAME,GAME+".OtherHome",wall()+50,ACTIVITY_RESUMED);
+        advance(220);assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void lossOfEvidenceCannotPinAnOverlayIndefinitely(){
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+        ShadowUsageStatsManager.reset();advance(220);assertTrue(gate.poll(timer,wall()));
+        advance(1200);assertFalse(gate.poll(timer,wall()));
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+        ShadowUsageStatsManager.reset();advance(220);ShadowSettings.setCanDrawOverlays(false);
+        assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void notificationInteractionAloneCannotProveForeground(){
+        event(READER,"Main",wall()+30,ACTIVITY_PAUSED);
+        event(GAME,null,wall()+100,android.app.usage.UsageEvents.Event.USER_INTERACTION);
+        addStats(GAME,wall()+100);advance(260);assertFalse(gate.poll(timer,wall()));
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+    }
+    @Test public void unrelatedEventsCannotEraseAnOtherwiseMissingReplay(){
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+        ShadowUsageStatsManager.reset();advance(220);
+        event(READER,null,wall(),android.app.usage.UsageEvents.Event.USER_INTERACTION);
+        assertTrue(gate.poll(timer,wall()));
+        open(READER);assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void legacyQueryStillFindsAllowedToBlockedTransitions(){
+        org.robolectric.util.ReflectionHelpers.setField(gate,"filteredQueryFailed",true);
+        dwell();open(GAME);assertTrue(gate.poll(timer,wall()));
+        open("com.android.settings");assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void defaultHomeRemainsProtectedAcrossAllItsScreens(){
+        install("test.launcher");addSurface("test.launcher","DefaultHome",Intent.ACTION_MAIN,Intent.CATEGORY_HOME);
+        open("test.launcher");assertFalse(gate.poll(timer,wall()));
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+    }
+    @Test public void aHomeAliasProtectsTheResolvedActivity(){
+        addSurface(GAME,"Alias",Intent.ACTION_MAIN,Intent.CATEGORY_HOME);
+        ComponentName alias=new ComponentName(GAME,GAME+".Alias");
+        shadowOf(context.getPackageManager()).addActivityIfNotPresent(alias).targetActivity=GAME+".Home";
+        event(GAME,GAME+".Home",wall()+50,ACTIVITY_RESUMED);
+        advance(220);assertFalse(gate.poll(timer,wall()));
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+    }
+    @Test public void switchingToHomeInAPairedPaneReleasesTheOverlay(){
+        addSurface(READER,"OtherHome",Intent.ACTION_MAIN,Intent.CATEGORY_HOME);
+        event(READER,"Main",wall()+10,ACTIVITY_PAUSED);
+        event(GAME,"Main",wall()+25,ACTIVITY_RESUMED);
+        event(READER,"Main",wall()+30,ACTIVITY_RESUMED);
+        advance(100);assertTrue(gate.poll(timer,wall()));
+        event(READER,READER+".OtherHome",wall()+20,ACTIVITY_RESUMED);
+        advance(100);assertFalse(gate.poll(timer,wall()));
+    }
 }

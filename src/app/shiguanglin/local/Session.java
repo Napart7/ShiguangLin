@@ -10,7 +10,7 @@ final class Session {
     boolean paused;
     boolean strict(){return mode==DOWN || mode==UP;}
     Set<String> allowed=Collections.emptySet();
-    // Only the allowlist and whether the session is in the background survive process death.
+    // Derived from the live activity and timer. Never restore window ownership from disk.
     boolean watching;
     boolean blocks(String pkg,boolean ordinary,long now){
         return watching && strict() && !paused && now<deadline() && ordinary &&

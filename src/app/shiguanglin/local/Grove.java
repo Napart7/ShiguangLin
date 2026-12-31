@@ -21,6 +21,11 @@ public final class Grove extends Application {
     final FocusReminder reminder=new FocusReminder(this);
     int boot;
     Runnable listener;
+    // A token, not an Activity reference. A late stop from an old Main cannot
+    // clear the new owner's state during rotation or task restoration.
+    private Object topOwner;
+    boolean timerRunning;
+    FocusHealth health=new FocusHealth(false);
     final Handler handler=new Handler(Looper.getMainLooper());
     static long now(){return SystemClock.elapsedRealtime();}
     @Override public void onCreate(){
@@ -30,7 +35,7 @@ public final class Grove extends Application {
         boot=Settings.Global.getInt(getContentResolver(),Settings.Global.BOOT_COUNT,0);
         TimerService.channels(this);
         if(prefs.getBoolean("active",false)){
-            s=new Session();
+            s=new Session();health=new FocusHealth(true);
             s.start=prefs.getLong("start",0);s.mark=prefs.getLong("mark",0);
             s.wall=prefs.getLong("wall",0);s.base=prefs.getLong("base",0);
             s.boot=prefs.getInt("boot",0);
@@ -39,7 +44,7 @@ public final class Grove extends Application {
             s.note=prefs.getString("memo","");
             s.paused=prefs.getBoolean("paused",false);
             s.allowed=prefs.getStringSet("sessionApps",Collections.emptySet());
-            s.watching=s.strict() && !s.paused && prefs.getBoolean("watching",false);
+            s.watching=s.strict() && !s.paused;
             s.restore(now(),System.currentTimeMillis(),boot);
             persist();
         }
@@ -60,12 +65,12 @@ public final class Grove extends Application {
             .putLong("wall",s.wall).putLong("base",s.base)
             .putInt("boot",s.boot).putInt("duration",s.minutes).putInt("mode",s.mode)
             .putInt("type",s.species).putString("label",s.tag).putString("memo",s.note)
-            .putStringSet("sessionApps",s.allowed).putBoolean("watching",s.watching)
+            .putStringSet("sessionApps",s.allowed).remove("watching")
             .putBoolean("paused",s.paused).commit();
     }
     void begin(int mode){
         if(s!=null || (mode!=Session.BREAK && !UsageGate.ready(this)))return;
-        s=new Session();
+        s=new Session();health=new FocusHealth(false);
         s.start=System.currentTimeMillis();
         s.mode=mode;
         s.minutes=mode==Session.BREAK?prefs.getInt("break",5):prefs.getInt("minutes",25);
@@ -90,24 +95,35 @@ public final class Grove extends Application {
     void refreshService(){
         Intent i=new Intent(this,TimerService.class);
         if(s!=null && !s.paused) {
-            try{startForegroundService(i);}catch(IllegalStateException ignored){}
+            try{startForegroundService(i);}
+            catch(IllegalStateException|SecurityException denied){notifyView();}
         }else stopService(i);
     }
-    void foreground(boolean yes){
-        if(yes){reminder.hide();gate.reset();}
+    void foreground(Object owner,boolean top){
+        if(top){
+            topOwner=owner;
+            reminder.hide();gate.reset();health.suspend();
+        }else if(topOwner==owner)topOwner=null;
+        else if(topOwner!=null)return;
         if(s==null || check())return;
-        boolean background=!yes;
-        if(s.strict() && !s.paused && s.watching!=background){
-            s.watching=background;
-            persist();
-            if(!yes)watch();
-        }
-        if(yes){schedule();refreshService();}
+        boolean wasWatching=s.watching;
+        syncWatching();
+        if(!wasWatching && s.watching)watch();
     }
-    // The foreground service owns the periodic checks. A departure also triggers an immediate read.
-    void watch(){
-        if(s!=null && s.watching && s.strict() && !s.paused && gate.poll(s))reminder.showFor(s);
+    // Called on every service tick, including a sticky restart with no Activity.
+    // Window callbacks provide a fast path, never a persisted off switch.
+    void syncWatching(){
+        if(s!=null)s.watching=s.strict() && !s.paused && topOwner==null;
+    }
+    boolean watch(){
+        if(s==null || !s.watching || !s.strict() || s.paused || gate.asleep()){
+            health.suspend();gate.reset();reminder.hide();return false;
+        }
+        boolean needed=gate.pollAwake(s,System.currentTimeMillis());
+        health.sample(now(),needed);
+        if(needed)reminder.showFor(s);
         else reminder.hide();
+        return true;
     }
     void schedule(){
         AlarmManager am=getSystemService(AlarmManager.class);
@@ -134,7 +150,7 @@ public final class Grove extends Application {
         boolean rest=s.mode==Session.BREAK;
         Entry e=s.record(automatic?s.deadline():now(),ok);
         if(!rest)records.put(e);
-        s=null;
+        s=null;health=new FocusHealth(false);
         String message=rest?"休息结束":ok?"种下了一棵"+TREES[e.species]:"树苗枯萎了";
         prefs.edit().putBoolean("active",false).remove("sessionApps").remove("watching").putString("result",rest&&!automatic?"":message)
             .putBoolean("won",!rest&&ok).putBoolean("rested",rest)

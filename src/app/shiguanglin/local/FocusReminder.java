@@ -16,17 +16,25 @@ final class FocusReminder {
     private WindowManager manager;
     private View surface;
     private Runnable releaseBack;
-    private boolean compact;
+    private boolean compact,shownOnce;
 
     FocusReminder(Grove app){this.app=app;}
-    boolean visible(){return surface!=null;}
+    boolean visible(){
+        // The first attach is asynchronous. A later system-hidden window stays
+        // registered until Android makes it visible again or we dismiss it.
+        return surface!=null && surface.getVisibility()==View.VISIBLE &&
+            (!shownOnce || surface.getWindowVisibility()==View.VISIBLE);
+    }
 
     void showFor(Session s){
         if(app.s!=s || !s.watching || !s.strict() || s.paused || Grove.now()>=s.deadline()){
             hide();return;
         }
         boolean shortScreen=app.getResources().getConfiguration().screenHeightDp<485;
-        if(surface!=null && compact==shortScreen)return;
+        if(surface!=null && compact==shortScreen){
+            if(surface.getVisibility()!=View.VISIBLE)surface.setVisibility(View.VISIBLE);
+            return;
+        }
         hide();
         compact=shortScreen;
         try{show(s);}
@@ -69,7 +77,16 @@ final class FocusReminder {
         }
         Context c=new ContextThemeWrapper(base,R.style.AppTheme);
         manager=base.getSystemService(WindowManager.class);
+        shownOnce=false;
         ScrollView root=new ScrollView(c){
+            @Override protected void onWindowVisibilityChanged(int visibility){
+                super.onWindowVisibilityChanged(visibility);
+                if(visibility==View.VISIBLE && (surface==null || surface==this))shownOnce=true;
+            }
+            @Override public void onWindowFocusChanged(boolean focused){
+                super.onWindowFocusChanged(focused);
+                if(focused && surface==this && app.s==s)app.health.windowFocused();
+            }
             @Override protected void onDetachedFromWindow(){
                 // A removed window must not suppress the next authorized reminder.
                 // Let the next poll recheck the foreground, permissions and lock screen.

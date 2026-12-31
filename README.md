@@ -40,6 +40,14 @@ iOS 16 及以上可用 Sideloadly 或 AltStore Classic 个人签名安装。也�
 
 以下为安卓版本说明。iPhone 测试版单独发布，安卓的检查更新仍获取最新正式版。
 
+## 1.7.3 · 后台恢复后继续拦截
+
+从白名单应用切到名单外应用时，旧版偶尔只剩计时在走。现在，Android 回收时光林进程并重启计时服务后，时光林会重新判断哪个窗口正在使用，继续按本次专注的白名单检查。
+
+在计时页点 **拦截自检**，可以查看服务、权限和两项次数。如果刚才没有出现提示，先回到这里看看时光林有没有识别到名单外应用，以及提示窗有没有获得焦点。统计只保留在本次进程的内存中，不保存应用名称。
+
+[查看 Android 17 新旧版实测对照](docs/images/strict-1.7.3.png) · [Android 15 至 17 复测记录与限制](docs/BUILD.md#strict-173)
+
 ## 1.7.2 · 严格专注
 
 从白名单应用切到名单外应用时，时光林会核对当前页面和最近的切换记录。分屏时，两个窗口可能同时处于活动状态。检测到名单外应用仍在另一侧运行时，全屏提示会覆盖两侧，点**返回时光林**可回到原计时页。此次更新沿用原有权限。
@@ -70,7 +78,7 @@ iOS 16 及以上可用 Sideloadly 或 AltStore Classic 个人签名安装。也�
 
 点右上角的**环境音**，可以选择巴西乡间的细雨、希腊松林的风声或英国海滩的海浪。三段[实地录音](docs/AUDIO.md)已随应用打包，断网也能循环播放。选择**安静**可随时停止声音。
 
-当前安卓源码为 1.7.2。页面顶部的下载链接始终指向 GitHub 已发布的正式版。
+当前安卓源码为 1.7.3。页面顶部的下载链接始终指向 GitHub 已发布的正式版。
 
 ## iPhone 版
 
@@ -142,6 +150,7 @@ iPhone 版是本地原生应用包，保留计时、20 种树、四季林地、�
 
 | 版本 | 适用场景 | 安装包 |
 | --- | --- | --- |
+| [**1.7.3** · 后台恢复与拦截自检](https://github.com/Napart7/ShiguangLin/releases/tag/v1.7.3) | 修复计时服务恢复后漏拦，沿用原签名和权限 | [下载 1.7.3](https://github.com/Napart7/ShiguangLin/releases/download/v1.7.3/ShiguangLin.apk) |
 | [**1.7** · 多线路更新](https://github.com/Napart7/ShiguangLin/releases/tag/v1.7) | 5 条版本查询线路、6 条下载线路，支持自动换线和签名校验 | [下载 1.7](https://gh-proxy.org/https://github.com/Napart7/ShiguangLin/releases/download/v1.7/ShiguangLin.apk) |
 | [**1.6** · 全屏拦截与云端排行榜](https://github.com/Napart7/ShiguangLin/releases/tag/v1.6) | 严格模式全屏拦截、三个公开分榜、四季林地、离线自然声和应用内更新 | [下载 1.6](https://github.com/Napart7/ShiguangLin/releases/download/v1.6/ShiguangLin.apk) |
 | [**1.3** · 会动的森林](https://github.com/Napart7/ShiguangLin/releases/tag/v1.3) | 新增 12 款树木、动态生长和每棵树的独立名字 | [下载 1.3](https://github.com/Napart7/ShiguangLin/releases/download/v1.3/ShiguangLin.apk) |
