@@ -3,11 +3,14 @@
 </p>
 
 <p align="center">
-  <strong>一款把专注时间画成森林的计时器</strong><br>
+  <strong>时光林 · 一款把专注时间画成森林的计时器</strong><br>
+  ShiguangLin is an offline focus timer. Grow a tree for every session.<br>
   Android 8.0 及以上 · iPhone 测试版 · 离线专注 · 无广告 · 自愿参榜
 </p>
 
 <p align="center">
+  <a href="https://napart7.github.io/ShiguangLin/"><strong>在线体验</strong></a>
+  &nbsp; · &nbsp;
   <a href="https://github.com/Napart7/ShiguangLin/releases/latest/download/ShiguangLin.apk"><strong>下载安卓 APK</strong></a>
   &nbsp; · &nbsp;
   <a href="https://github.com/Napart7/ShiguangLin/releases">选择版本</a>
@@ -16,6 +19,17 @@
   &nbsp; · &nbsp;
   <a href="https://github.com/Napart7/ShiguangLin/issues">反馈问题</a>
 </p>
+
+## 一棵树是怎么动起来的？
+
+![星月桂、灯火树屋和云鲸树的表盘动效实录](docs/images/motion.gif)
+
+选一棵云鲸树，专注一分钟。看它摆尾、眨眼、喷水，计时结束后，给它取个名字，留在自己的林地里。想看实现，可以从这两处读起：
+
+- **插画和动画**：[Python 绘图脚本](illustrations/tales.py) 把鲸身、尾鳍和水花画成独立图层。[Android Canvas](src/app/shiguanglin/local/DreamMotion.java) 的 `ocean()` 让尾鳍和身体以不同的节奏摆动，再逐帧计算水滴的位置。
+- **不用自建服务器的排行榜**：参榜者自愿在 GitHub Issues 发布汇总成绩。[ForestBoard.java](src/app/shiguanglin/local/ForestBoard.java) 分页读取公开成绩，按账号去重。[查看计分与隐私说明](docs/BOARD.md)
+
+喜欢这片森林，或想以后再读这些代码，可以点仓库右上角的 **Star** 收藏时光林。
 
 ---
 
@@ -80,8 +94,6 @@ iPhone 版是本地原生应用包，保留计时、20 种树、四季林地、�
 在**专注 → 环境音 → 细雨**中可以听到 jmbphilmes 在巴西乡间录下的雨声。录音已包含在安装包中，专注时可离线循环播放。[录音来源和 CC0 授权](docs/AUDIO.md)
 
 ## 1.3 · 会动的森林
-
-![星月桂、灯火树屋和云鲸树的表盘动效实录](docs/images/motion.gif)
 
 星月桂的枝头挂着随风摆动的星星。黄昏时，灯火树屋的窗灯和萤火交替亮起。云鲸树的树冠里，鲸鱼摆尾、眨眼，水花落回云层。
 
