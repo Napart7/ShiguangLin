@@ -70,6 +70,12 @@ final class FocusReminder {
         Context c=new ContextThemeWrapper(base,R.style.AppTheme);
         manager=base.getSystemService(WindowManager.class);
         ScrollView root=new ScrollView(c){
+            @Override protected void onDetachedFromWindow(){
+                // A removed window must not suppress the next authorized reminder.
+                // Let the next poll recheck the foreground, permissions and lock screen.
+                if(surface==this)clearSurface();
+                super.onDetachedFromWindow();
+            }
             @Override public boolean dispatchKeyEvent(KeyEvent event){
                 return event.getKeyCode()==KeyEvent.KEYCODE_BACK || super.dispatchKeyEvent(event);
             }
@@ -122,11 +128,16 @@ final class FocusReminder {
         surface=root;
         if(Build.VERSION.SDK_INT>=33)releaseBack=BackGesture.consume(root);
     }
-    void hide(){
+    private void clearSurface(){
         if(releaseBack!=null){releaseBack.run();releaseBack=null;}
-        if(surface!=null){
-            try{manager.removeViewImmediate(surface);}catch(IllegalArgumentException alreadyRemoved){}
-        }
         surface=null;manager=null;
+    }
+    void hide(){
+        View old=surface;
+        WindowManager owner=manager;
+        clearSurface();
+        if(old!=null){
+            try{owner.removeViewImmediate(old);}catch(IllegalArgumentException alreadyRemoved){}
+        }
     }
 }

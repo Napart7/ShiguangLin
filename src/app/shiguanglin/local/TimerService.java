@@ -37,9 +37,14 @@ public final class TimerService extends Service {
         public void run(){
             if(g.s==null || g.s.paused || g.check()){stopSelf();return;}
             if(g.s.watching)g.watch();
-            if(blocked!=g.reminder.visible())startForeground(1,progress(g.s));
             int interval=g.s.watching && !g.gate.asleep()?220:750;
             g.handler.postDelayed(this,Math.min(interval,Math.max(10,g.s.deadline()-Grove.now())));
+            // The service is already in the foreground. Refresh its text without
+            // asking Android to start it again from the background.
+            if(blocked!=g.reminder.visible()){
+                try{getSystemService(NotificationManager.class).notify(1,progress(g.s));}
+                catch(SecurityException denied){/* A notification is optional for supervision. */}
+            }
         }
     };
     private Notification progress(Session s){

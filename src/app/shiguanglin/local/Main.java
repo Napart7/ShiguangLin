@@ -14,6 +14,7 @@ public final class Main extends Pages {
     TextView timer;
     int minutes,tab;
     boolean up,visible;
+    private boolean topResumed;
     long lastDay;
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -28,19 +29,37 @@ public final class Main extends Pages {
         b.putInt("page",page);
         b.putInt("tab",tab);b.putInt("period",period);b.putInt("offset",offset);super.onSaveInstanceState(b);
     }
+    // On Android 10+ another window can become interactive without pausing Main.
+    private boolean waitingForTop(){
+        return Build.VERSION.SDK_INT>=29 && !topResumed && isInMultiWindowMode() &&
+            g.s!=null && g.s.strict() && !g.s.paused;
+    }
     @Override protected void onStart(){
         super.onStart();visible=true;
-        g.foreground(true);g.listener=this::refresh;refresh();g.handler.post(tick);
+        if(waitingForTop()){
+            // A restored session still needs its timer service even in the second pane.
+            g.foreground(false);
+            if(g.s!=null){g.schedule();g.refreshService();}
+        }else g.foreground(true);
+        g.listener=this::refresh;refresh();g.handler.post(tick);
     }
     @Override protected void onResume(){
         super.onResume();
-        if(g.s!=null && g.s.watching)g.foreground(true);
+        if(g.s!=null && g.s.watching && !waitingForTop())g.foreground(true);
         if(g.s!=null && g.s.strict() && visible)refresh();
         if(permissionReturn>=0){
             int mode=permissionReturn;permissionReturn=-1;supervision(mode);
         }
     }
+    @Override public void onTopResumedActivityChanged(boolean isTop){
+        if(Build.VERSION.SDK_INT>=29)super.onTopResumedActivityChanged(isTop);
+        topResumed=isTop;
+        if(!visible || isChangingConfigurations() || g.s==null || !g.s.strict() || g.s.paused)return;
+        // onResume/onPause can report the same transition. Preserve the gate cursor on repeats.
+        if(g.s.watching==isTop)g.foreground(isTop);
+    }
     @Override protected void onPause(){
+        topResumed=false;
         // Start looking for a new app before Android finishes its transition animation.
         if(!isChangingConfigurations() && g.s!=null && g.s.strict())g.foreground(false);
         super.onPause();

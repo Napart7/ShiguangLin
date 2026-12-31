@@ -22,6 +22,7 @@ import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowUsageStatsManager;
 import static android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED;
 import static android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED;
+import static android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -141,5 +142,155 @@ public class UsageGateTest {
         assertFalse(gate.poll(timer,wall()));
         open(GAME);assertTrue(gate.poll(timer,wall()));
         advance(timer.left(Grove.now()));assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void oldScreenPauseDoesNotClearNewScreenOfSameApp(){
+        advance(180000);assertFalse(gate.poll(timer,wall()));
+        event(READER,"Main",wall()+20,ACTIVITY_PAUSED);
+        event(GAME,"Splash",wall()+40,ACTIVITY_RESUMED);
+        event(GAME,"Main",wall()+70,ACTIVITY_RESUMED);
+        event(GAME,"Splash",wall()+90,ACTIVITY_PAUSED);
+        advance(220);assertTrue("Main is still resumed",gate.poll(timer,wall()));
+        advance(220);event(GAME,"Splash",wall(),ACTIVITY_STOPPED);
+        assertTrue(gate.poll(timer,wall()));
+        advance(3600);assertTrue("Replaying must not lose Main",gate.poll(timer,wall()));
+        advance(220);event(GAME,"Main",wall(),ACTIVITY_PAUSED);
+        assertFalse(gate.poll(timer,wall()));
+        open("com.android.settings");assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void oldInstanceStopDoesNotClearRelaunchedScreen(){
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+        event(GAME,"Main",wall()+10,ACTIVITY_PAUSED);
+        event(GAME,"Main",wall()+40,ACTIVITY_RESUMED);
+        event(GAME,"Main",wall()+110,ACTIVITY_STOPPED);
+        advance(220);assertTrue("Old instance stopped after its replacement resumed",gate.poll(timer,wall()));
+        advance(3600);assertTrue(gate.poll(timer,wall()));
+        open(NOTES);assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void sameScreenStoppedWithoutPauseClearsReminder(){
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+        advance(220);event(GAME,"Main",wall(),ACTIVITY_STOPPED);
+        assertFalse(gate.poll(timer,wall()));
+        advance(3300);assertFalse(gate.poll(timer,wall()));
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+        open("com.android.settings");assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void resumeArrivesOverAMinuteAfterAllowedAppPaused(){
+        advance(180000);assertFalse(gate.poll(timer,wall()));
+        long switched=wall()+100;
+        event(READER,"Main",switched-20,ACTIVITY_PAUSED);
+        // Poll continuously for 66 s to exclude recovery through a long polling gap.
+        for(int i=0;i<300;i++){advance(220);assertFalse(gate.poll(timer,wall()));}
+        event(GAME,"Main",switched,ACTIVITY_RESUMED);
+        boolean shown=false;
+        for(int i=0;i<54;i++){
+            advance(220);
+            if(gate.poll(timer,wall())){shown=true;break;}
+        }
+        assertTrue("Still missed the delayed resume after 12 s of polling",shown);
+        advance(3200);assertTrue(gate.poll(timer,wall()));
+        open(NOTES);assertFalse(gate.poll(timer,wall()));
+        advance(13000);assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void delayedActivityCannotCoverNewerSystemOrAllowedScreen(){
+        String[] safe={"com.android.settings","com.android.systemui","com.android.dialer",
+            "com.android.permissioncontroller","com.android.packageinstaller",NOTES,context.getPackageName()};
+        for(String name:safe){
+            if(name.startsWith("com.android.") && !name.equals("com.android.settings"))install(name);
+            long earlier=wall()+100;
+            open(name);assertFalse(name,gate.poll(timer,wall()));
+            advance(70000);assertFalse(name,gate.poll(timer,wall()));
+            event(GAME,"Main",earlier,ACTIVITY_RESUMED);
+            advance(12000);assertFalse(name,gate.poll(timer,wall()));
+            gate.reset();assertFalse(name,gate.poll(timer,wall()));
+        }
+        open(GAME);assertTrue(gate.poll(timer,wall()));
+    }
+    @Test public void clockRollbackDoesNotSilenceRunningTimer(){
+        advance(95000);assertFalse(gate.poll(timer,wall()));
+        long deadline=timer.deadline();
+        long skew=3600000;
+        advance(220);event(GAME,"Main",wall()-skew,ACTIVITY_RESUMED);
+        assertTrue("Wall clock is earlier than session start",gate.poll(timer,wall()-skew));
+        advance(220);event(NOTES,"Main",wall()-skew,ACTIVITY_RESUMED);
+        assertFalse(gate.poll(timer,wall()-skew));
+        assertEquals(deadline,timer.deadline());
+    }
+    @Test public void recoveryDoesNotUseActivityBeforeThisSession(){
+        gate.reset();
+        long skew=3600000;
+        event(GAME,"Main",timer.start-skew-50,ACTIVITY_RESUMED);
+        assertFalse(gate.poll(timer,wall()-skew));
+        advance(12000);assertFalse(gate.poll(timer,wall()-skew));
+        advance(220);event(GAME,"Main",wall()-skew,ACTIVITY_RESUMED);
+        assertTrue(gate.poll(timer,wall()-skew));
+    }
+    @Test public void splitResumeOfAllowedPaneDoesNotHideAdjacentGame(){
+        advance(180000);assertFalse(gate.poll(timer,wall()));
+        event(READER,"Main",wall()+10,ACTIVITY_PAUSED);
+        event(GAME,"Main",wall()+26,ACTIVITY_RESUMED);
+        event(READER,"Main",wall()+28,ACTIVITY_RESUMED);
+        for(long gap:new long[]{220,1750,3500,13000,75000}){
+            advance(gap);assertTrue("Both panes are resumed",gate.poll(timer,wall()));
+        }
+        gate.reset();assertTrue(gate.poll(timer,wall()));
+        advance(220);event(GAME,"Main",wall(),ACTIVITY_PAUSED);
+        assertFalse(gate.poll(timer,wall()));
+        advance(500);event(GAME,"Main",wall(),ACTIVITY_STOPPED);
+        assertFalse(gate.poll(timer,wall()));
+        advance(10000);assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void quickReturnAndSystemWindowsTakePriorityOverSplit(){
+        event(READER,"Main",wall()+20,ACTIVITY_PAUSED);
+        event(GAME,"Main",wall()+25,ACTIVITY_RESUMED);
+        event(GAME,"Main",wall()+40,ACTIVITY_PAUSED);
+        event(READER,"Main",wall()+65,ACTIVITY_RESUMED);
+        advance(220);assertFalse(gate.poll(timer,wall()));
+        event(READER,"Main",wall()+300,ACTIVITY_PAUSED);
+        event(GAME,"Main",wall()+340,ACTIVITY_RESUMED);
+        event(READER,"Main",wall()+345,ACTIVITY_RESUMED);
+        advance(420);assertTrue(gate.poll(timer,wall()));
+        open("com.android.settings");assertFalse(gate.poll(timer,wall()));
+        advance(9000);assertFalse(gate.poll(timer,wall()));
+        open(NOTES);assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void missingPauseAndLateResumeAlsoRecoverWithoutForegroundChange(){
+        long switchAt=wall()+60;
+        for(int i=0;i<300;i++){advance(220);assertFalse(gate.poll(timer,wall()));}
+        event(GAME,"Main",switchAt,ACTIVITY_RESUMED);
+        advance(9200);assertTrue(gate.poll(timer,wall()));
+        long pauseAt=wall()+50;
+        for(int i=0;i<300;i++){advance(220);assertTrue(gate.poll(timer,wall()));}
+        event(GAME,"Main",pauseAt,ACTIVITY_PAUSED);
+        advance(9200);assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void splitSurvivesRecreationOfAllowedPaneUntilOtherSideStops(){
+        event(READER,"Main",wall()+10,ACTIVITY_PAUSED);
+        event(GAME,"Main",wall()+26,ACTIVITY_RESUMED);
+        event(READER,"Wide",wall()+28,ACTIVITY_RESUMED);
+        event(READER,"Wide",wall()+40,ACTIVITY_RESUMED);
+        advance(220);assertTrue(gate.poll(timer,wall()));
+        advance(10000);assertTrue(gate.poll(timer,wall()));
+        event(READER,"Wide",wall()+10,ACTIVITY_PAUSED);
+        event(READER,"Wide",wall()+80,ACTIVITY_RESUMED);
+        event(READER,"Wide",wall()+260,ACTIVITY_STOPPED);
+        for(long gap:new long[]{300,1300,220,3000,12000,300000}){
+            advance(gap);assertTrue(gate.poll(timer,wall()));
+        }
+        gate.reset();assertTrue(gate.poll(timer,wall()));
+        advance(220);event(GAME,"Main",wall(),ACTIVITY_STOPPED);
+        assertFalse(gate.poll(timer,wall()));
+        open(READER);assertFalse(gate.poll(timer,wall()));
+    }
+    @Test public void addingSystemPackagesToAllowlistDoesNotChangeTheirPriority(){
+        install("com.android.dialer");install("com.android.permissioncontroller");
+        for(String safe:new String[]{"com.android.settings","com.android.dialer",
+                "com.android.permissioncontroller",context.getPackageName(),"test.uninstalled"}){
+            timer.allowed.add(safe);open(safe);assertFalse(gate.poll(timer,wall()));
+            event(safe,"Main",wall()+30,ACTIVITY_PAUSED);
+            event(GAME,"Main",wall()+70,ACTIVITY_RESUMED);
+            event(safe,"Main",wall()+90,ACTIVITY_RESUMED);
+            advance(220);assertFalse(safe,gate.poll(timer,wall()));
+            gate.reset();assertFalse(safe,gate.poll(timer,wall()));
+        }
     }
 }
