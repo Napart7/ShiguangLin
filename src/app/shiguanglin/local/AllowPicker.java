@@ -113,7 +113,7 @@ public final class AllowPicker extends Kit {
     private void update(){
         boolean needsAccess=!permission && !chosen.isEmpty();
         if(needsAccess){
-            access.setText("请在系统中允许「时光林」访问使用情况，用于识别前台应用。仅在严格专注切到后台时读取。");
+            access.setText("请在系统中允许「时光林」访问使用情况，用于识别前台应用。仅在严格专注且屏幕解锁时读取。");
             tap(access,0xffffedce,17,()->requestAccess(this));
         }else{
             access.setText("专注时可使用选中的应用。名单外的普通应用会被全屏拦截，名单为空时也生效。");

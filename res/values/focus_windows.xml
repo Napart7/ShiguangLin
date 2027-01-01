@@ -1,0 +1,3 @@
+<resources>
+    <string name="focus_window_description">由你选择开启。仅在严格专注且屏幕解锁时，使用窗口切换的应用和页面标识补充白名单判断。不读取屏幕内容、不代替点击、不上传记录。可随时在此关闭。</string>
+</resources>

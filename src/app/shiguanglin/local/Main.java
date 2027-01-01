@@ -11,11 +11,11 @@ import org.json.JSONArray;
 
 public final class Main extends Pages {
     Art.Dial dial;
-    TextView timer;
+    TextView timer,watchState;
     int minutes,tab;
     boolean up,visible;
-    private boolean topResumed,resumed;
-    private final Object windowOwner=new Object();
+    private boolean resumed;
+    private long pausedAt;
     private final Runnable refreshListener=this::refresh;
     long lastDay;
     @Override public void onCreate(Bundle saved){
@@ -33,40 +33,49 @@ public final class Main extends Pages {
     }
     @Override protected void onStart(){
         super.onStart();visible=true;
-        // STARTED may be under another activity. Only an interactive resume
-        // can disarm the watcher. Schedule once for this visible lifetime.
+        // Re-arm the deadline on return, but leave a running reader alone.
         if(g.s!=null && !g.check()){
-            g.syncWatching();g.schedule();g.refreshService();
+            g.schedule();
+            if(!g.timerRunning || (g.s.strict() && g.monitor==null))g.refreshService();
         }
         g.listener=refreshListener;refresh();g.handler.post(tick);
     }
     @Override protected void onResume(){
-        super.onResume();resumed=true;
-        g.foreground(windowOwner,Build.VERSION.SDK_INT<29 || topResumed || hasWindowFocus());
-        if(g.s!=null && g.s.strict() && visible)refresh();
+        super.onResume();resumed=true;launchingUntil=pausedAt=0;
+        if(Build.VERSION.SDK_INT<29 || hasWindowFocus())g.topHint();
+        else g.windowChanged(false);
+        if(visible && g.s!=null && g.s.strict()){g.syncSignals();refresh();}
+        else if(visible && tab==3)refresh();
         if(permissionReturn>=0){
             int mode=permissionReturn;permissionReturn=-1;supervision(mode);
         }
     }
     @Override public void onTopResumedActivityChanged(boolean isTop){
         if(Build.VERSION.SDK_INT>=29)super.onTopResumedActivityChanged(isTop);
-        topResumed=isTop;
-        if(resumed)g.foreground(windowOwner,isTop);
+        if(resumed){
+            if(isTop)g.topHint();
+            else g.windowChanged(false);
+        }
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
         if(!resumed || (!focused && dialog!=null && dialog.isShowing()))return;
-        g.foreground(windowOwner,focused);
+        if(focused && Grove.now()<launchingUntil){g.topHint();return;}
+        g.windowChanged(focused);
     }
     @Override protected void onPause(){
-        resumed=topResumed=false;
-        g.foreground(windowOwner,false);
+        resumed=false;pausedAt=g.wallTime();
+        g.windowChanged(false);
         super.onPause();
     }
     @Override protected void onStop(){
         visible=false;g.handler.removeCallbacks(tick);
+        // A singleTop intent can pause/resume the timer without a real app
+        // change. Only diagnose a missing transition after the page leaves.
+        if(pausedAt>0 && g.monitor!=null && !isChangingConfigurations())g.monitor.departed(pausedAt);
+        pausedAt=0;
         if(g.listener==refreshListener)g.listener=null;
-        g.foreground(windowOwner,false);
+        g.windowChanged(false);
         super.onStop();
     }
     @Override protected void onDestroy(){close();super.onDestroy();}
@@ -157,6 +166,7 @@ public final class Main extends Pages {
         LinearLayout.LayoutParams lp=size(1,3);lp.weight=1;column.addView(new Space(this),lp);
     }
     void focus(LinearLayout side){
+        watchState=null;
         Session s=g.s;
         boolean running=s!=null,rest=running && s.mode==Session.BREAK;
         int avail=getResources().getConfiguration().screenHeightDp;
@@ -273,15 +283,33 @@ public final class Main extends Pages {
                     tap(allowed,SOFT,25,this::launchAllowed);
                     add(controls,allowed,MATCH,46);gap(controls,6);
                 }
-                boolean ready=UsageGate.ready(this);
-                TextView status=center(ready?"名单外全屏拦截  ·  拦截自检  ›":"拦截权限已失效，点此重新授权",13,ready?GREEN:RED,false);
-                tap(status,0,18,()->{if(UsageGate.ready(this))showFocusHealth();else supervision(0);});
-                add(controls,status,MATCH,40);
+                watchState=center("",13,GREEN,false);
+                tap(watchState,0,18,()->{if(UsageGate.ready(this))showFocusHealth();else supervision(0);});
+                add(controls,watchState,MATCH,40);
+                updateWatchState();
             }
             LinearLayout buttons=box(false);
             if(rest || s.paused){weight(buttons,button(s.paused?(rest?"继续":"继续严格专注"):"暂停",true,()->{if(rest)g.toggle();else startFocus(s.mode);}),54);gap(buttons,12);}
             weight(buttons,button(rest?"结束休息":s.mode==Session.UP?"结束专注":"放弃",false,this::giveUp),54);
             add(controls,buttons,MATCH,54);gap(controls,split?10:28);
+        }
+    }
+    private void updateWatchState(){
+        if(watchState==null || g.s==null)return;
+        String text;
+        boolean warning=true;
+        FocusHealth.Status state=g.health.display(Grove.now());
+        if(g.s.paused){text="监管已暂停  ·  拦截自检  ›";warning=false;}
+        else if(!g.timerRunning || g.monitor==null)text="监管未运行  ·  拦截自检  ›";
+        else if(state==FocusHealth.Status.STALLED)text="前台检查超时  ·  拦截自检  ›";
+        else if(state==FocusHealth.Status.PERMISSION)text="拦截权限已失效，点此重新授权";
+        else if(state==FocusHealth.Status.UNAVAILABLE)text="暂未获取切换信息  ·  拦截自检  ›";
+        else{
+            warning=false;
+            text=state==FocusHealth.Status.RUNNING?"前台监管中  ·  拦截自检  ›":"等待前台检查  ·  拦截自检  ›";
+        }
+        if(!text.contentEquals(watchState.getText())){
+            watchState.setText(text);watchState.setTextColor(warning?RED:GREEN);
         }
     }
     void updateTime(){
@@ -295,6 +323,7 @@ public final class Main extends Pages {
         if(!display.contentEquals(timer.getText()))timer.setText(display);
         float progress=Math.min(1f,s.elapsed(now)/(float)(countUp?60000:s.limit()));
         dial.progress(progress,s.paused);
+        updateWatchState();
     }
     void change(int m){
         minutes=Math.max(1,Math.min(180,m));p.edit().putInt("minutes",minutes).apply();

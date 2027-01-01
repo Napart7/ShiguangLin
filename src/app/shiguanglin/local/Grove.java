@@ -17,16 +17,20 @@ public final class Grove extends Application {
     Records records;
     Art art;
     Session s;
-    final UsageGate gate=new UsageGate(this);
     final FocusReminder reminder=new FocusReminder(this);
     int boot;
     Runnable listener;
-    // A token, not an Activity reference. A late stop from an old Main cannot
-    // clear the new owner's state during rotation or task restoration.
-    private Object topOwner;
+    // Only TimerService starts a reader. Window changes are hints, never
+    // switches that can disable checks for the rest of a session.
+    FocusMonitor monitor;
+    WindowSignals signals;
+    private long returnedAt;
     boolean timerRunning;
     FocusHealth health=new FocusHealth(false);
     final Handler handler=new Handler(Looper.getMainLooper());
+    // UsageEvents uses wall time. Deadlines use elapsed time and survive clock changes.
+    java.util.function.LongSupplier wallClock=System::currentTimeMillis;
+    long wallTime(){return wallClock.getAsLong();}
     static long now(){return SystemClock.elapsedRealtime();}
     @Override public void onCreate(){
         super.onCreate();
@@ -44,8 +48,7 @@ public final class Grove extends Application {
             s.note=prefs.getString("memo","");
             s.paused=prefs.getBoolean("paused",false);
             s.allowed=prefs.getStringSet("sessionApps",Collections.emptySet());
-            s.watching=s.strict() && !s.paused;
-            s.restore(now(),System.currentTimeMillis(),boot);
+            s.restore(now(),wallTime(),boot);
             persist();
         }
     }
@@ -71,7 +74,7 @@ public final class Grove extends Application {
     void begin(int mode){
         if(s!=null || (mode!=Session.BREAK && !UsageGate.ready(this)))return;
         s=new Session();health=new FocusHealth(false);
-        s.start=System.currentTimeMillis();
+        s.start=wallTime();
         s.mode=mode;
         s.minutes=mode==Session.BREAK?prefs.getInt("break",5):prefs.getInt("minutes",25);
         s.species=prefs.getInt("species",0);s.tag=tag();
@@ -84,7 +87,7 @@ public final class Grove extends Application {
     void toggle(){
         // Only a break or a paused timer carried over from an older version may resume.
         if(s==null || (s.strict() && (!s.paused || !UsageGate.ready(this))) || check())return;
-        if(s.paused)s.resume(now(),System.currentTimeMillis(),boot);
+        if(s.paused)s.resume(now(),wallTime(),boot);
         else s.pause(now());
         changed();
     }
@@ -99,32 +102,43 @@ public final class Grove extends Application {
             catch(IllegalStateException|SecurityException denied){notifyView();}
         }else stopService(i);
     }
-    void foreground(Object owner,boolean top){
-        if(top){
-            topOwner=owner;
-            reminder.hide();gate.reset();health.suspend();
-        }else if(topOwner==owner)topOwner=null;
-        else if(topOwner!=null)return;
-        if(s==null || check())return;
-        boolean wasWatching=s.watching;
-        syncWatching();
-        if(!wasWatching && s.watching)watch();
+    void windowChanged(boolean here){
+        if(s==null || !s.monitoring(now()))return;
+        if(here){
+            returnedAt=wallTime();
+            reminder.hide();health.returned();
+            if(monitor!=null)monitor.returned(returnedAt);
+        }else if(monitor!=null)monitor.request();
     }
-    // Called on every service tick, including a sticky restart with no Activity.
-    // Window callbacks provide a fast path, never a persisted off switch.
-    void syncWatching(){
-        if(s!=null)s.watching=s.strict() && !s.paused && topOwner==null;
+    // Top-resumed can arrive late, after another app has already opened.
+    // Yield the overlay for a possible return, but don't discard activity
+    // history unless our actual window receives focus.
+    void topHint(){
+        if(s==null || !s.monitoring(now()))return;
+        reminder.hide();
+        if(monitor!=null)monitor.topHint();
     }
-    boolean watch(){
-        if(s==null || !s.watching || !s.strict() || s.paused || gate.asleep()){
-            health.suspend();gate.reset();reminder.hide();return false;
+    void recoverMonitor(){
+        if(s==null || !s.monitoring(now()))return;
+        if(monitor!=null && health.stale(now()))stopMonitoring();
+        refreshService();
+    }
+    void supervise(Session timer,Runnable changed){
+        if(!timer.monitoring(now())){stopMonitoring();return;}
+        if(monitor!=null && monitor.session==timer){
+            monitor.request();return;
         }
-        boolean needed=gate.pollAwake(s,System.currentTimeMillis());
-        health.sample(now(),needed);
-        if(needed)reminder.showFor(s);
-        else reminder.hide();
-        return true;
+        stopMonitoring();
+        monitor=new FocusMonitor(this,timer,changed);
+        monitor.start(returnedAt);
+        syncSignals();
     }
+    void stopMonitoring(){
+        if(monitor!=null){monitor.close();monitor=null;}
+        reminder.hide();health.suspend();
+        syncSignals();
+    }
+    void syncSignals(){if(signals!=null)signals.sync();}
     void schedule(){
         AlarmManager am=getSystemService(AlarmManager.class);
         PendingIntent intent=PendingIntent.getBroadcast(this,1,new Intent(this,Deadline.class),PendingIntent.FLAG_IMMUTABLE);
@@ -145,8 +159,7 @@ public final class Grove extends Application {
     }
     void finish(boolean ok,boolean automatic){
         if(s==null)return;
-        reminder.hide();
-        gate.reset();
+        stopMonitoring();returnedAt=0;
         boolean rest=s.mode==Session.BREAK;
         Entry e=s.record(automatic?s.deadline():now(),ok);
         if(!rest)records.put(e);

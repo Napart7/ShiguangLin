@@ -14,6 +14,7 @@ abstract class Pages extends Kit {
     abstract void redraw();
     int page,period=1,offset;
     int permissionReturn=-1;
+    long launchingUntil;
     static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("yyyy.MM.dd  HH:mm");
     void garden(){
         LinearLayout heading=box(false);
@@ -291,8 +292,9 @@ abstract class Pages extends Kit {
         LinearLayout l=sheet("严格模式权限");
         add(l,txt("专注时，打开白名单外的普通应用会出现全屏拦截。点「返回时光林」回到计时页。拦截期间继续计时。",15,INK,false),MATCH,WRAP);
         gap(l,14);LinearLayout grants=box(true);grants.setBackground(bg(WHITE,18));
-        item(grants,"使用情况访问权限","仅在专注切到后台时识别应用",usage?"已允许":"去授权",usage?null:()->openAccess(mode,true));
+        item(grants,"使用情况访问权限","严格专注且屏幕解锁时识别应用",usage?"已允许":"去授权",usage?null:()->openAccess(mode,true));
         item(grants,"显示在其他应用上层","在系统列表里选择时光林",overlay?"已允许":"去授权",overlay?null:()->openAccess(mode,false));
+        item(grants,"增强识别","可选 · 补充系统切换事件",signalState(),this::signalGuide);
         add(l,grants,MATCH,WRAP);gap(l,13);
         add(l,txt("两项权限都允许后才能启动严格模式。锁屏、休息、系统设置和紧急通话不拦截。可在系统设置中撤销授权。",13,GREY,false),MATCH,WRAP);gap(l,16);
         if(!usage || !overlay){
@@ -311,27 +313,99 @@ abstract class Pages extends Kit {
         if(!UsageGate.ready(this)){supervision(mode);return;}
         if(g.s==null)g.begin(mode);else g.toggle();
     }
+    private String signalState(){
+        if(g.signals==null)return "未连接";
+        return g.signals.listening()?"监听中":"已连接";
+    }
+    private void signalGuide(){
+        LinearLayout panel=sheet("增强识别");
+        boolean enabled=g.signals!=null;
+        add(panel,txt("如果从白名单切到其他应用时偶尔没有提示，可选择开启第二种识别方式。关闭它也能使用前台监管。",15,INK,false),MATCH,WRAP);
+        gap(panel,14);
+        LinearLayout card=box(true);card.setBackground(bg(WHITE,18));pad(card,15,14);
+        add(card,txt("系统无障碍服务  ·  "+signalState(),16,GREEN,true),MATCH,WRAP);gap(card,9);
+        add(card,txt("仅在严格专注且屏幕解锁时，核对窗口切换事件中的应用和页面标识。信息仅用于本机白名单判断，不保存或上传。",14,INK,false),MATCH,WRAP);
+        gap(card,9);add(card,txt("不读取屏幕文字，不截图，不模拟点击。锁屏、结束专注或撤销授权后停止识别。",14,GREY,false),MATCH,WRAP);
+        add(panel,card,MATCH,WRAP);gap(panel,14);
+        add(panel,txt("Android 会提示无障碍服务具有较高权限。请在系统设置中找到「时光林 · 增强识别」，自行决定是否开启。可随时在同一位置关闭。",14,INK,false),MATCH,WRAP);
+        gap(panel,16);
+        add(panel,button(enabled?"管理无障碍服务":"前往无障碍设置",true,()->openFocusSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))),MATCH,48);
+        gap(panel,8);add(panel,button(enabled?"返回":"暂不开启",false,this::close),MATCH,48);
+        show(panel);
+    }
+    private void openFocusSettings(Intent intent){
+        close();
+        try{startActivity(intent);}
+        catch(ActivityNotFoundException|SecurityException unavailable){tell("请从手机的系统设置中打开此页面");}
+    }
+    private boolean vivo(){
+        return "vivo".equalsIgnoreCase(Build.MANUFACTURER) || "vivo".equalsIgnoreCase(Build.BRAND)
+            || "iQOO".equalsIgnoreCase(Build.BRAND);
+    }
+    private void backgroundGuide(){
+        LinearLayout panel=sheet("后台运行检查");
+        LinearLayout options=box(true);options.setBackground(bg(WHITE,18));
+        boolean notifications=getSystemService(NotificationManager.class).areNotificationsEnabled();
+        item(options,"计时通知","查看前台监管和剩余时间",notifications?"已开启":"未开启",()->
+            openFocusSettings(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())));
+        item(options,"应用信息","检查系统后台运行限制","打开",()->
+            openFocusSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))));
+        add(panel,options,MATCH,WRAP);gap(panel,13);
+        String hint=vivo()?"在 vivo 或 iQOO 的系统设置中搜索「后台耗电管理」，找到时光林，检查是否允许后台运行。也请检查「自启动」与「悬浮窗」。不同系统的选项名称可能有差异。":
+            "在系统的应用信息中检查时光林能否在后台运行，以及电池管理是否限制了它。系统敏感页面可能禁止悬浮窗。";
+        add(panel,txt(hint,14,INK,false),MATCH,WRAP);gap(panel,12);
+        add(panel,txt("允许后台运行可能增加耗电。计时通知便于确认运行状态，关闭通知仍可计时。",13,GREY,false),MATCH,WRAP);
+        gap(panel,16);add(panel,button("返回",false,this::close),MATCH,48);show(panel);
+    }
     void showFocusHealth(){
         if(g.s==null || !g.s.strict())return;
         FocusHealth health=g.health;
+        boolean active=g.timerRunning && g.monitor!=null;
+        boolean stalled=active && health.stale(Grove.now());
         LinearLayout panel=sheet("拦截自检");
         LinearLayout checks=box(true);checks.setBackground(bg(WHITE,18));
-        item(checks,"计时服务",health.restored?"已从保存的专注恢复":"本次专注",g.timerRunning?"运行中":"未运行",null);
+        String reads=(health.restored?"恢复后":"本次")+"已读到 "+health.usageChanges+" 次前台变化";
+        item(checks,"计时服务",reads,stalled?"检查超时":active?"运行中":"未运行",null);
         item(checks,"严格模式权限","使用情况访问和悬浮窗",supervisionState(),()->supervision(0));
-        item(checks,"识别到名单外应用","连续停留只计一次",health.attempts+" 次",null);
-        item(checks,"提示窗获得焦点","系统把操作交给提示窗",health.focused+" 次",null);
-        add(panel,checks,MATCH,WRAP);gap(panel,12);
-        String advice;
-        if(!g.timerRunning)advice="计时服务未运行。请点下方按钮恢复监督。";
-        else if(health.longestGap>=5000)advice="两次后台检查最长相隔 "+health.longestGap/1000+" 秒。请在系统应用设置中检查时光林的后台和电池限制。";
-        else if(health.attempts>health.focused)advice="有提示窗未获得焦点。请检查悬浮窗权限。部分敏感页面会由系统隐藏悬浮窗。";
-        else advice="试着从白名单切到名单外的普通应用，再返回这里查看次数。桌面、设置、通话和锁屏会放行。";
-        add(panel,txt(advice,14,INK,false),MATCH,WRAP);gap(panel,9);
-        add(panel,txt("数据从本次启动或恢复计时起算，仅保留在内存中，不记录应用名称。",13,GREY,false),MATCH,WRAP);gap(panel,16);
-        if(!g.timerRunning){
-            add(panel,button("恢复监督",true,()->{close();g.refreshService();}),MATCH,48);gap(panel,8);
+        item(checks,"增强识别",g.signals==null?"可选 · 应用切换漏报时使用":"已收到 "+health.windowEvents+" 次窗口切换",signalState(),this::signalGuide);
+        item(checks,"后台运行检查",vivo()?"vivo / iQOO 后台耗电管理":"查看通知和电池限制",health.backgroundRestricted?"受限":"查看",this::backgroundGuide);
+        add(panel,checks,MATCH,WRAP);gap(panel,10);
+        LinearLayout counts=box(false);pad(counts,10,12);counts.setBackground(bg(SOFT,16));
+        String[] titles={"前台检查","识别到名单外应用","提示窗获得焦点"};
+        int[] values={health.samples,health.attempts,health.focused};
+        for(int i=0;i<3;i++){
+            LinearLayout cell=box(true);
+            TextView count=center(values[i]+" 次",17,GREEN,true);
+            count.setSingleLine();count.setAutoSizeTextTypeUniformWithConfiguration(11,17,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            add(cell,count,MATCH,25);gap(cell,5);
+            add(cell,center(titles[i],12,INK,false),MATCH,WRAP);
+            weight(counts,cell,WRAP);
         }
-        add(panel,button("返回计时",g.timerRunning,this::close),MATCH,48);show(panel);
+        add(panel,counts,MATCH,WRAP);gap(panel,12);
+        String advice;
+        if(g.s.paused)advice="计时已暂停。继续严格专注后将恢复前台监管。";
+        else if(!active)advice="计时服务未运行，请点下方按钮恢复监督。";
+        else if(stalled)advice="已超过 5 秒没有收到检查结果，可尝试恢复监督并检查后台运行限制。";
+        else if(!UsageGate.ready(this))advice="权限已失效，请点「严格模式权限」检查授权。";
+        else if(health.backgroundRestricted)advice="系统正在限制后台运行，请点「后台运行检查」查看应用信息。";
+        else if(health.longestGap>=5000)
+            advice="检查最长间隔 "+health.longestGap/1000+" 秒。请点「后台运行检查」核对电池限制。";
+        else if(health.attempts>health.focused || health.rejected>0)
+            advice="有提示未获得焦点，请核对悬浮窗权限。部分敏感页面会隐藏悬浮窗。";
+        else if(health.limitedVisibility)
+            advice="部分应用信息查询受限，请检查系统是否允许时光林读取应用列表。";
+        else if(health.queryErrors>0)
+            advice="系统有 "+health.queryErrors+" 段时间未能确认前台应用。"+
+                (g.signals==null?"可试试增强识别。":"请核对窗口切换次数和后台运行限制。");
+        else if(health.windowAssisted)advice="本次已使用增强识别补充判断。桌面、设置、通话和锁屏会放行。";
+        else advice="切到名单外的普通应用再返回，对比识别和焦点次数。"+
+            (g.signals==null?"若识别次数未变，可试试增强识别。":"若两者都未变化，请检查窗口切换次数。");
+        add(panel,txt(advice,14,INK,false),MATCH,WRAP);gap(panel,8);
+        add(panel,txt("显示打开时的数值。仅在本次运行中计数，不记录应用名称。",13,GREY,false),MATCH,WRAP);gap(panel,14);
+        if((!active || stalled) && !g.s.paused){
+            add(panel,button("恢复监督",true,()->{close();g.recoverMonitor();}),MATCH,48);gap(panel,8);
+        }
+        add(panel,button("返回计时",active && !stalled,this::close),MATCH,48);show(panel);
     }
     void launchAllowed(){
         LinearLayout l=sheet("专注期间可用");
@@ -345,14 +419,21 @@ abstract class Pages extends Kit {
                 ImageView icon=new ImageView(this);icon.setImageDrawable(info.loadIcon(pm));
                 add(row,icon,36,36);gap(row,13);weight(row,txt(info.loadLabel(pm).toString(),16,INK,true),WRAP);
                 add(row,icon("right",GREEN),17,17);
-                tap(row,WHITE,16,()->{
-                    close();
-                    try{startActivity(app);}catch(ActivityNotFoundException|SecurityException ex){tell("应用暂时无法打开");}
-                });
+                tap(row,WHITE,16,()->openAllowed(app));
                 add(l,row,MATCH,WRAP);gap(l,6);
             }catch(android.content.pm.PackageManager.NameNotFoundException removed){}
         }
         add(l,center("本次名单已固定，结束专注后可编辑",13,GREY,false),MATCH,40);show(l);
+    }
+    void openAllowed(Intent app){
+        // Dismissing this sheet may restore the timer's window focus during
+        // the handoff, even after a second app has already resumed.
+        launchingUntil=Grove.now()+1500;
+        close();
+        try{startActivity(app);}
+        catch(ActivityNotFoundException|SecurityException ex){
+            launchingUntil=0;tell("应用暂时无法打开");
+        }
     }
     void sounds(){
         LinearLayout l=sheet("专注环境音");
@@ -388,6 +469,8 @@ abstract class Pages extends Kit {
         }));
         item(options,"应用白名单","专注期间可使用的应用",allowedCount(),this::pickApps);
         item(options,"严格模式权限","白名单外的应用会被全屏拦截",supervisionState(),()->supervision(0));
+        item(options,"增强识别","可选 · 应用切换漏报时使用",signalState(),this::signalGuide);
+        item(options,"后台运行检查",vivo()?"vivo / iQOO 后台耗电管理":"计时通知和后台耗电管理","",this::backgroundGuide);
         item(options,"环境音","",Grove.SOUNDS[p.getInt("sound",0)],this::sounds);
         item(options,"树木动效","含四季景物，省电或系统关闭动画时静止",p.getBoolean("motion",true)?"已开":"已关",()->{
             p.edit().putBoolean("motion",!p.getBoolean("motion",true)).apply();

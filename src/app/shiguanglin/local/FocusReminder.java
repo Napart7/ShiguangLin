@@ -27,7 +27,7 @@ final class FocusReminder {
     }
 
     void showFor(Session s){
-        if(app.s!=s || !s.watching || !s.strict() || s.paused || Grove.now()>=s.deadline()){
+        if(app.s!=s || !s.monitoring(Grove.now()) || !UsageGate.ready(app) || UsageGate.locked(app)){
             hide();return;
         }
         boolean shortScreen=app.getResources().getConfiguration().screenHeightDp<485;
@@ -39,7 +39,7 @@ final class FocusReminder {
         compact=shortScreen;
         try{show(s);}
         catch(WindowManager.BadTokenException|WindowManager.InvalidDisplayException|SecurityException unavailable){
-            hide();
+            app.health.windowRejected(Grove.now());hide();
         }
     }
     private static final class BackGesture {
@@ -125,7 +125,7 @@ final class FocusReminder {
         back.setText("返回时光林");back.setTextSize(17);back.setTextColor(Kit.WHITE);
         back.setBackground(round(c,Kit.GREEN,27));back.setStateListAnimator(null);
         back.setOnClickListener(v->{
-            if(app.s!=s || !s.watching || s.paused || app.check() || !UsageGate.ready(app)){
+            if(app.s!=s || s.paused || app.check() || !s.strict() || !UsageGate.ready(app) || UsageGate.locked(app)){
                 hide();return;
             }
             // Launch only in response to this button, while the authorized window is visible.

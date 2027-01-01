@@ -36,26 +36,36 @@ public final class TimerService extends Service {
     private final Runnable tick=new Runnable(){
         public void run(){
             if(g.s==null || g.s.paused || g.check()){stopSelf();return;}
-            g.syncWatching();
-            int interval=g.s.watching && g.watch()?220:750;
-            g.handler.postDelayed(this,Math.min(interval,Math.max(10,g.s.deadline()-Grove.now())));
-            // The service is already in the foreground. Refresh its text without
-            // asking Android to start it again from the background.
-            if(blocked!=g.reminder.visible()){
-                try{getSystemService(NotificationManager.class).notify(1,progress(g.s));}
-                catch(SecurityException denied){/* A notification is optional for supervision. */}
-            }
+            g.handler.postDelayed(this,Math.min(750,Math.max(10,g.s.deadline()-Grove.now())));
+            updateNotification();
         }
     };
+    private void updateNotification(){
+        if(!g.timerRunning || g.s==null || g.s.paused)return;
+        if(blocked!=g.reminder.visible() || status!=g.health.display(Grove.now())){
+            try{getSystemService(NotificationManager.class).notify(1,progress(g.s));}
+            catch(SecurityException denied){/* Notification permission is optional. */}
+        }
+    }
+    private FocusHealth.Status status;
     private Notification progress(Session s){
-        blocked=g.reminder.visible();
+        blocked=g.reminder.visible();status=g.health.display(Grove.now());
         String title=s==null?"时光林":s.mode==Session.BREAK?"休息中":blocked?"严格专注 · 返回时光林":s.tag+" · 专注中";
         Notification.Builder b=notification(this,RUN,title).setOnlyAlertOnce(true).setOngoing(true)
              .setCategory(Notification.CATEGORY_STOPWATCH);
+        if(s!=null && s.strict()){
+            String text=status==FocusHealth.Status.PERMISSION?"监管权限已失效，点此重新授权":
+                status==FocusHealth.Status.ASLEEP?"屏幕锁定，解锁后恢复检查":
+                status==FocusHealth.Status.STARTING?"正在检查前台监管状态":
+                status==FocusHealth.Status.STALLED?"前台检查超时，点此自检":
+                status==FocusHealth.Status.UNAVAILABLE?"暂未获取应用切换信息，点此自检":
+                blocked?"点击返回时光林，计时仍在继续":"前台监管中 · 仅允许白名单应用";
+            b.setContentText(text);
+        }
         if(s!=null){
             boolean down=s.mode!=Session.UP;
             long diff=down?s.deadline()-Grove.now():-s.elapsed(Grove.now());
-            b.setUsesChronometer(true).setChronometerCountDown(down).setWhen(System.currentTimeMillis()+diff);
+            b.setUsesChronometer(true).setChronometerCountDown(down).setWhen(g.wallTime()+diff);
         }
         if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
@@ -68,7 +78,7 @@ public final class TimerService extends Service {
         }
         if(s==null || s.paused || g.check()){stopSelf();return START_NOT_STICKY;}
         g.timerRunning=true;
-        g.syncWatching();
+        g.supervise(s,this::updateNotification);
         sound(s.mode==Session.BREAK?0:g.prefs.getInt("sound",0));
         g.handler.removeCallbacks(tick);
         g.handler.post(tick);
@@ -96,8 +106,8 @@ public final class TimerService extends Service {
         }catch(RuntimeException ex){sound(0);}
     }
     @Override public void onDestroy(){
-        g.timerRunning=false;g.health.suspend();
-        g.handler.removeCallbacks(tick);g.reminder.hide();sound(0);
+        g.timerRunning=false;g.stopMonitoring();
+        g.handler.removeCallbacks(tick);sound(0);
         stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
 }

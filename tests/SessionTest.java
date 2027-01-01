@@ -34,8 +34,8 @@ public final class SessionTest {
         for(int mode:new int[]{Session.DOWN,Session.UP}){
             Session s=timer();s.mode=mode;
             long due=s.deadline();
-            if(s.blocks("other",true,1000))throw new AssertionError("foreground");
-            s.watching=true;
+            if(!s.monitoring(1000))throw new AssertionError("active strict timer must monitor");
+            if(s.monitoring(due))throw new AssertionError("deadline must take precedence");
             for(long now:new long[]{1000,11000,35000,due-1}){
                 if(!s.blocks("other",true,now))throw new AssertionError("empty allowlist "+now);
                 eq(s.deadline(),due);
@@ -53,7 +53,11 @@ public final class SessionTest {
             if(s.blocks("other",true,50000))throw new AssertionError("rest");
             s.mode=mode;
             s.restore(50,s.start+51000,8);
-            if(s.blocks("other",true,51))throw new AssertionError("stale foreground after reboot");
+            if(!s.monitoring(51))throw new AssertionError("restarted timer does not require page callbacks");
+            Session snap=s.monitorSnapshot();
+            eq(snap.deadline(),s.deadline());
+            s.allowed=java.util.Collections.emptySet();
+            if(snap.blocks("reader",true,51))throw new AssertionError("allowlist changed during a session");
         }
     }
     static void testReboot(){
